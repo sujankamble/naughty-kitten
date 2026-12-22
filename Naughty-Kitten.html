@@ -256,6 +256,8 @@ const addXP = () => {};   // no growth: the kitten stays a small, naughty kitten
 const bez = (P, t) => { const m = 1 - t; return [0, 1].map(k => m * m * m * P[0][k] + 3 * m * m * t * P[1][k] + 3 * m * t * t * P[2][k] + t * t * t * P[3][k]); };
 const bezD = (P, t) => { const m = 1 - t; return [0, 1].map(k => 3 * m * m * (P[1][k] - P[0][k]) + 6 * m * t * (P[2][k] - P[1][k]) + 3 * t * t * (P[3][k] - P[2][k])); };
 
+const REARH = [11, 20];   // head carried forward over the chest while upright (cat units)
+window.__kitten.REARH = REARH;
 function layout(p, P) {
   const pit = P.pitch, pvx = -p.bodyRx * .45, pvy = -p.legLen * .7 + P.lift;
   const c = Math.cos(pit), s = Math.sin(pit);
@@ -268,6 +270,14 @@ function layout(p, P) {
   const rest = REST(p);
   const att = rest.map((x, i) => rot(x * P.sx + P.lean * (i % 2 ? .4 : 1) + (i % 2 ? P.hip : 0), by0 + p.bodyRy * P.sy * (i % 2 ? .45 : .38)));
   const tb = rot(-p.bodyRx * P.sx * .82 + P.lean * .3 + P.hip, by0 - p.bodyRy * P.sy * .2);
+  if (cat.rear) {   // rising on the hind legs: chest, neck and belly turn about the hips as one piece; the head stays level on the neck
+    const q = -cat.rear / FELINE.meerkat.angle, hp = rot(-p.bodyRx * .98, by0 + 7), rc = Math.cos(cat.rear), rs = Math.sin(cat.rear), ox = hp[0] + 4 * q, oy = hp[1] + 9 * q;
+    const up = v => [ox + (v[0] - hp[0]) * rc - (v[1] - hp[1]) * rs, oy + (v[0] - hp[0]) * rs + (v[1] - hp[1]) * rc];
+    const nk = rot(p.bodyRx * .5, by0 - p.bodyRy * .3), n2 = up(nk), hx = head.cx - nk[0], hy = head.cy - nk[1], c3 = Math.cos(cat.rear * .3), s3 = Math.sin(cat.rear * .3);
+    head.cx = n2[0] + hx * c3 - hy * s3 + REARH[0] * q; head.cy = n2[1] + hx * s3 + hy * c3 + REARH[1] * q; head.rot += cat.rear * .1;
+    [body.cx, body.cy] = up([body.cx, body.cy]); body.rot += cat.rear;
+    att.forEach((a, i) => { att[i] = up(a); }); [tb[0], tb[1]] = up(tb);
+  }
   const L = p.tailLen, up = clamp(cat.tailUp.x, cat.state === 'retreat' ? -.45 : .1, 1.25), sway = cat.tailSway.x;
   const P2 = [tb[0] - L * .25 + sway * 40, tb[1] - L * .85 * up];
   const tail = [tb, [tb[0] - L * .42, tb[1] - L * .12 * up], P2, [P2[0] + L * .28 * up + sway * 10, P2[1] - L * .1 * up]];
@@ -321,8 +331,207 @@ function ik(ax, ay, bx, by, l1, l2) {
 }
 
 // ---------------- behaviour ----------------
+const SWEEPABLE = ['idle', 'rub', 'slowblink', 'bat'];   // states a backflip sweep can be drawn over
 function setState(s) { cat.state = s; cat.st = 0; }
 function flip(d) { if (d === cat.dir) return; cat.dir = d; cat.flipT = .22; cat.tailSway.v += 4 * (Math.random() < .5 ? 1 : -1); }
+
+
+// ===================== added feline behaviours: batting, meerkating, bunny kicking =====================
+// Three extra states ('bat', 'meerkat', 'bunny') inside the same state machine; every original trigger is tested before them.
+// Switch one off with its `on` flag, or from the address bar: ?feline=off, or ?feline=swat,meerkat to keep only those.
+const FELINE = {
+  swat:    { on: true, notice: [.16, .32], ignore: .16, cool: [.5, 1.9], bored: 3, boredCool: [4, 7], miss: .14 },
+  meerkat: { on: true, notice: [.35, .6],  ignore: .2,  cool: [4, 8], angle: 1.16, swat: .6 },
+  bunny:   { on: true, notice: [.6, .95],  ignore: .2,  cool: [6, 11], tug: 115 },
+};
+{ const q = new URLSearchParams(location.search).get('feline'); if (q) for (const n in FELINE) FELINE[n].on = q !== 'off' && (q === 'on' || q.split(',').includes(n)); }
+const rnd = (a, b) => a + Math.random() * (b - a), rndA = q => rnd(q[0], q[1]);
+const fel = cat.fel = { batT: 0, meerT: 0, bunT: 0, batN: .25, meerN: .45, bunN: .7, batCool: 0, meerCool: 0, bunCool: 0, bouts: 0, boutAt: -9,
+  b: null,                                  // the paw strike in progress (shared by 'bat' and the upright swat)
+  ph: '', t: 0, dur: 0, q: 0, q0: 0, swats: 0, sway: 0,        // meerkat / bunny phase; q = how far risen
+  hold: 0, grip: 0, kick: 0, kph: 0, kmode: 'alt', bursts: 0, rollT: 0, regrip: 0, wide: 0 };
+cat.rear = 0;                               // body rotation about the hips while rising (0 = on all fours)
+window.__kitten.FELINE = FELINE;            // configuration / test hook
+const tuckPaw = (i, sh) => [sh[0] + 34 + (i ? 0 : 6) + Math.sin(fel.sway * 1.9 + i) * 1.5, sh[1] + 36 + Math.sin(fel.sway * 2.6 + i * 1.3) * 2];   // bent wrists hovering at the chest
+const armLen = i => { const P = LEG3[i].piv.map(PV).map(uA); return dst(P[0], P[2]); };
+const padRest = i => { const w = uA(PV(LEG3[i].piv[2])), x = rest3(cat.p || params(shown)).B0[0]; return [x + (w[0] - x) * BODY_SX + 5, w[1] + 12]; };   // middle of the planted front paw
+const shoulder = (i, Lo, p) => bodyMap(Lo, p).pt(PV(LEG3[i].piv[0]));
+const pawReach = i => { const u = uA(PV(LEG3[i].piv[0])), B = rest3(cat.p || params(shown)).B0; return Math.max(armLen(i) + 13, dst([B[0] + (u[0] - B[0]) * BODY_SX, B[1] + (u[1] - B[1]) * (TUNE.bodySY || 1)], padRest(i))); };       // shoulder to paw middle with the leg straight: the anatomical limit
+// how far the target is from the nearest point the paw can really touch (0 = touchable)
+const overReach = (i, t, Lo, p) => Math.max(0, dst(shoulder(i, Lo, p), t) - pawReach(i));
+
+function felineSense(dt, p, M, Lo, overBody, overHead) {
+  const hd = Lo.head, t = [M.lmx, M.lmy], sp = mouse.speed / S, f = fel;
+  for (const k of ['batCool', 'meerCool', 'bunCool']) f[k] = Math.max(0, f[k] - dt);
+  const free = mouse.inside && !mouse.down && cat.state === 'idle', nd = Math.hypot((t[0] - hd.cx) / hd.rx, (t[1] - hd.cy) / hd.ry);
+  const over = Math.min(overReach(0, t, Lo, p), overReach(2, t, Lo, p));
+  // in front of the chest or face, outside petting range, near enough to touch with a small lean
+  M.batZone = FELINE.swat.on && free && !overBody && !overHead && t[0] > 58 && t[1] < 4 && t[1] > hd.cy - hd.ry * .5 && over < 34 && (nd > 1.22 || t[1] > hd.cy + hd.ry * .8);
+  // above normal viewing height and roughly over the kitten
+  M.highZone = FELINE.meerkat.on && free && t[1] < hd.cy - hd.ry * 1.55 && t[1] > hd.cy - 330 && t[0] > -45 && t[0] < 190;
+  // held against the chest or belly
+  M.holdZone = FELINE.bunny.on && free && t[0] > -30 && t[0] < 74 && t[1] > (t[0] > 24 ? -86 : -44) && t[1] < (t[0] > 24 ? -46 : -8) && nd > 1;   // never the back: that stays petting
+  const acc = (k, ok, rate = 1) => { f[k] = ok ? f[k] + dt * rate : Math.max(0, f[k] - dt * 2); };
+  acc('batT', M.batZone && sp > (M.onFloor ? 90 : 22) && sp < 1200, sp > 380 ? 2.4 : 1);   // a quick target gets a quicker answer
+  acc('meerT', M.highZone && sp < 620);
+  acc('bunT', M.holdZone && sp < 55);
+  if (cat.state !== 'idle' || !M.batZone) f.owed = false;
+  else if (f.batCool <= 0 && f.batT > .04) { f.owed = f.owed || M.rubZone; M.rubZone = false; }      // a moving target here is for the paw...
+  else if (f.owed) M.rubZone = true;                                                              // ...but if no swat came of it, the original nuzzle still happens
+}
+const felineCool = (k, r) => { fel[k] = rndA(r); };
+// called from 'idle' after the original reactions had their chance; returns true when a new behaviour starts
+function felineDecide(M) {
+  const f = fel, F = FELINE;
+  if (f.bunT > f.bunN && f.bunCool <= 0) { f.bunT = 0; f.bunN = rndA(F.bunny.notice);
+    if (Math.random() < F.bunny.ignore) { felineCool('bunCool', [1.5, 3]); return false; }
+    bunnyStart(); return true; }
+  if (f.meerT > f.meerN && f.meerCool <= 0) { f.meerT = 0; f.meerN = rndA(F.meerkat.notice);
+    if (Math.random() < F.meerkat.ignore) { felineCool('meerCool', [1.5, 3]); return false; }        // only looks up
+    f.q = 0; f.swats = 0; f.b = null; felPhase('prep', rnd(.25, .45)); cat.vx = 0; setState('meerkat');
+    if (cat.feet[1].mode === 'ground') Object.assign(cat.feet[1], { mode: 'step', t: 0, from: cat.feet[1].wx });       // widens the stance with one small hind step before rising
+    return true; }
+  if (f.batT > f.batN && f.batCool <= 0) { f.batT = 0; f.batN = rndA(F.swat.notice);
+    if (Math.random() < F.swat.ignore) { felineCool('batCool', [.7, 1.6]); return false; }           // watches, does nothing
+    f.b = batPlan(M, false); cat.vx = 0; setState('bat'); return true; }
+  return false;
+}
+const felPhase = (ph, dur) => { fel.ph = ph; fel.t = 0; fel.dur = dur; };
+
+// ---- batting ----
+function batPlan(M, upright) {
+  const sp = mouse.speed / S, u = Math.random();
+  const kind = upright ? (u < .6 ? 'tap' : 'double')
+    : sp > 330 ? (u < .6 ? 'strike' : u < .8 ? 'double' : 'alt')
+    : sp < 120 ? (u < .5 ? 'reach' : u < .85 ? 'tap' : 'double')
+    : (u < .35 ? 'tap' : u < .6 ? 'double' : u < .85 ? 'alt' : 'strike');
+  const Lo = cat.Lo, p = cat.p, t = [M.lmx, M.lmy], a = overReach(2, t, Lo, p), b = overReach(0, t, Lo, p);
+  const paw = Math.abs(a - b) > 6 ? (a < b ? 2 : 0) : t[1] < -95 ? (Math.random() < .65 ? 0 : 2) : (Math.random() < .72 ? 2 : 0);   // the paw that reaches better; high targets favour the far one
+  const n = kind === 'double' ? 2 : kind === 'alt' ? (Math.random() < .6 ? 2 : 3) : 1;
+  const b0 = { kind, paw, left: n, first: true, upright, aim: t.slice(), vig: rnd(.8, 1.15), hit: false };
+  batPhase(b0, 'ant'); return b0;
+}
+function batPhase(b, ph) {
+  const soft = b.kind === 'reach', hard = b.kind === 'strike';
+  b.ph = ph; b.t = 0;
+  b.dur = ph === 'ant' ? (hard ? rnd(.2, .24) : soft ? rnd(.34, .4) : b.first ? rnd(.24, .36) : .2)
+    : ph === 'str' ? (hard ? rnd(.08, .1) : soft ? rnd(.3, .42) : rnd(.11, .16))
+    : ph === 'ret' ? (hard ? rnd(.18, .24) : soft ? rnd(.3, .35) : b.left > 1 ? rnd(.18, .22) : rnd(.24, .33))
+    : rnd(.4, 1.2);
+  const f = cat.feet[b.paw];
+  if (ph === 'ant') setFree(f);
+  if (ph !== 'obs') b.from = pawAt(b.paw);                  // every phase starts exactly where the paw is now
+}
+const pawAt = i => { const f = cat.feet[i]; if (f.at && f.mode === 'free' && cat.t - f.atT < .04) return f.at.slice(); const [x, y] = footLocal(f), R = padRest(i), r0 = REST(cat.p)[i]; return [R[0] + x - r0, R[1] + y]; };
+function batStep(dt, M) {                                   // returns true when the bout (without the final look) is over
+  const b = fel.b, t = [M.lmx, M.lmy], Lo = cat.Lo, p = cat.p; b.t += dt;
+  const gone = !mouse.inside || overReach(b.paw, t, Lo, p) > 60 || t[0] < 20;
+  if (b.ph === 'ant') {
+    const lead = .05; b.aim[0] = lerp(b.aim[0], t[0] + mouse.vx * cat.dir / S * lead, .35); b.aim[1] = lerp(b.aim[1], t[1] + mouse.vy / S * lead, .35);
+    if (gone && b.t > .1) { b.left = 1; batPhase(b, 'ret'); }           // hesitates and puts the paw down again
+    else if (b.t >= b.dur) {
+      if (Math.random() < FELINE.swat.miss * (b.kind === 'strike' ? 1.8 : b.kind === 'reach' ? .4 : 1)) { const a = rnd(0, TAU), d = rnd(20, 32); b.aim[0] += Math.cos(a) * d; b.aim[1] += Math.sin(a) * d; }
+      batPhase(b, 'str'); }
+  } else if (b.ph === 'str') { if (b.t >= b.dur) { b.hit = b.hit || dst(pawAt(b.paw), t) < 24; batPhase(b, 'ret'); } }
+  else if (b.ph === 'ret' && b.t >= b.dur) {
+    if (!b.upright) setGround(cat.feet[b.paw]);
+    if (--b.left > 0 && !gone) { if (b.kind === 'alt') b.paw = b.paw === 2 ? 0 : 2; b.first = false; batPhase(b, 'ant'); }
+    else return true;
+  }
+  return false;
+}
+function batPaw(b, i, home) {                               // where the striking paw is: coil → arc through the target → soft return
+  const u = clamp(b.t / b.dur, 0, 1), A = b.aim, soft = b.kind === 'reach';
+  if (b.ph === 'ant') {
+    const c = [lerp(home[0], A[0], .3) - 7 * b.vig, Math.min(lerp(home[1], A[1], .5) - 10 * b.vig, home[1] - 16)], e = ease(u);
+    return [lerp(b.from[0], c[0], e), lerp(b.from[1], c[1], e)]; }
+  if (b.ph === 'str') { const e = soft ? ease(u) : u * u * (1.6 - .6 * u), bow = Math.sin(Math.PI * e) * (soft ? 4 : 9);
+    return [lerp(b.from[0], A[0], e) + bow * .4, lerp(b.from[1], A[1] + (soft ? 0 : 3), e) - bow]; }   // comes slightly from above
+  const e = ease(u), arc = Math.sin(Math.PI * e);
+  return [lerp(b.from[0], home[0], e) - arc * 6, lerp(b.from[1], home[1], e) + (b.upright ? arc * 4 : -arc * 3)];
+}
+function setPaw(i, at, Lo, p) {                             // move a free front paw to a point, never past the leg's own length
+  const sh = shoulder(i, Lo, p), mx = pawReach(i) * .995, d = clamp(dst(sh, at), armLen(i) * .72 + 18, mx);
+  let a = ang(sh, at); a = clamp(a < -2 ? a + TAU : a, -1.15, 1.95);                    // natural swing of the shoulder: from raised in front to just behind vertical, never folded back through the body
+  const R = padRest(i), r0 = REST(p)[i], f = cat.feet[i], q = [sh[0] + Math.cos(a) * d, sh[1] + Math.sin(a) * d];
+  const w = smooth(6, 45, R[1] - q[1]), n = norm(q[0] - sh[0], q[1] - sh[1]);          // raised: the paw points along the leg, so the wrist stays behind the contact point
+  f.at = q; f.atT = cat.t; f.fx = q[0] + w * (5 - n[0] * 20) - R[0] + r0; f.fy = Math.min(0, q[1] + w * (12 - n[1] * 14) - R[1]);
+}
+// an original action wants the kitten: hand over at once (the paw is lowered by the normal foot logic)
+const originalCall = M => (mouse.down && !mouse.strokeOnCat) || (M.onFloor && mouse.speed > 550 * S && M.adx > 70 * S && M.adx < 460 * S);
+function handOver() { fel.b = null; cat.feet.forEach(f => { if (f.mode === 'free') setGround(f); }); cat.cool = 0; setState('idle'); }
+
+// ---- brain steps ----
+function felineBrain(dt, p, M) {
+  const f = fel; f.t += dt;
+  if (cat.state === 'bat') {
+    const b = f.b;
+    if (originalCall(M)) { felineCool('batCool', [.4, .8]); return handOver(); }
+    if (b.ph !== 'obs') { if (batStep(dt, M)) { batPhase(b, 'obs'); if (b.kind === 'strike') cat.playLog.push(cat.t); } }
+    else { b.t += dt;
+      if (b.t >= b.dur || M.lmx < -20) {
+        f.bouts = cat.t - f.boutAt < 6 ? f.bouts + 1 : 1; f.boutAt = cat.t;
+        if (f.bouts >= FELINE.swat.bored) { f.bouts = 0; felineCool('batCool', FELINE.swat.boredCool); } else felineCool('batCool', FELINE.swat.cool);   // loses interest after a few rounds
+        f.b = null; cat.cool = .12; setState('idle'); } }
+    return;
+  }
+  if (cat.state === 'meerkat') {
+    f.sway += dt;
+    const leave = d => { f.b = null; f.q0 = f.q; felPhase('ret', d); };
+    if (f.ph !== 'ret') {
+      if (originalCall(M) || (M.above && mouse.vy < -600 * S && M.adx < 340 * S && f.ph === 'prep')) { felineCool('meerCool', [2, 4]); return handOver(); }
+      if (!mouse.inside || M.lmx < -75 || M.lmx > 260 || (f.ph === 'hold' && !f.b && f.t > .35 && M.lmy > -120)) leave(rnd(.35, .5));
+    }
+    if (f.ph === 'prep') { if (f.t >= f.dur) { cat.feet.forEach((q, i) => { if (i % 2 === 0) setFree(q); }); felPhase('rise', rnd(.45, .7)); } }
+    else if (f.ph === 'rise') { f.q = ease(clamp(f.t / f.dur, 0, 1)); if (f.t >= f.dur) { f.q = 1; felPhase('hold', rnd(.9, 2.5)); f.swatAt = rnd(.3, .8); } }
+    else if (f.ph === 'hold') {
+      if (f.b) { if (batStep(dt, M)) { f.b = null; f.swats++; f.swatAt = f.t + rnd(.4, .9); } }
+      else if (f.t >= f.dur) leave(rnd(.4, .6));
+      else if (f.t > f.swatAt && f.swats < 2) { f.swatAt = f.t + .3;
+        if (Math.min(overReach(0, [M.lmx, M.lmy], cat.Lo, p), overReach(2, [M.lmx, M.lmy], cat.Lo, p)) < 32 && Math.random() < FELINE.meerkat.swat) f.b = batPlan(M, true); }
+    } else { const u = clamp(f.t / f.dur, 0, 1); f.q = f.q0 * (1 - ease(u));
+      if (u >= 1) { f.q = 0; cat.feet.forEach(q => { if (q.mode === 'free') setGround(q); }); felineCool('meerCool', FELINE.meerkat.cool); cat.cool = .2; setState('idle'); } }
+    return;
+  }
+  // bunny: grab → roll → kick bursts with pauses → let go → roll back up
+  const g = gripWorld(), away = !mouse.inside || Math.hypot(mouse.x - g[0], mouse.y - g[1]) > FELINE.bunny.tug * S;
+  if (away && f.ph !== 'out') { if (f.ph === 'grab') { felineCool('bunCool', [1.5, 3]); return handOver(); } f.q0 = f.rollT; felPhase('out', rnd(.5, .9)); }
+  if (f.ph === 'grab') { if (f.t >= f.dur) { cat.feet.forEach(setFree); felPhase('roll', rnd(.4, .65)); } }
+  else if (f.ph === 'roll') { f.rollT = ease(clamp(f.t / f.dur, 0, 1)); if (f.t >= f.dur) { f.rollT = 1; bunnyBurst(); } }
+  else if (f.ph === 'kick') { if (f.t >= f.dur) { if (--f.bursts > 0) { felPhase('rest', rnd(.22, .5)); f.regrip = Math.random() < .6 ? 1 : 0; } else { f.q0 = 1; felPhase('let', rnd(.25, .4)); } } }
+  else if (f.ph === 'rest') { if (f.t >= f.dur) bunnyBurst(); }
+  else if (f.ph === 'let') { if (f.t >= f.dur) { f.q0 = f.rollT; felPhase('out', rnd(.5, .9)); } }
+  else if (f.ph === 'out') { const u = clamp(f.t / f.dur, 0, 1); f.rollT = f.q0 * (1 - ease(u));
+    if (u >= 1) { f.rollT = 0; cat.feet.forEach(setGround); felineCool('bunCool', FELINE.bunny.cool); setState('settle'); } }
+}
+function bunnyStart() { const f = fel; f.b = null; f.rollT = 0; f.bursts = 1 + Math.floor(Math.random() * 3); f.kick = 0; f.kph = 0; f.regrip = 0;
+  setFree(cat.feet[0]); setFree(cat.feet[2]); cat.vx = 0; cat.petTime = 0; felPhase('grab', rnd(.24, .4)); setState('bunny'); }
+function bunnyBurst() { const f = fel, u = Math.random(); f.kmode = u < .6 ? 'alt' : 'both'; f.kv = rnd(5, 6.6); f.kamp = rnd(.8, 1.1); felPhase('kick', rnd(.55, 1.4)); }
+// the held target: a point against the chest that travels with the roll (cat-local)
+function gripLocal() { const b = cat.Lo ? cat.Lo.body.cx : 0, pull = Math.sin(fel.kph) * 1.6 * fel.kick;
+  const a = bodyTurn(), c = cat.Lo ? cat.Lo.body : { cx: 0, cy: 0 }, q = rotV([GRIP[0] - c.cx, GRIP[1] - c.cy], a), u2 = smooth(.38, .6, fel.rollT);   // rides the chest while tipping over
+  return [lerp(c.cx + q[0], b + 13, u2) + pull, lerp(c.cy + q[1], -69, u2) - Math.abs(pull) * .5]; }
+const GRIP = [70, -54];                      // where the paws close on it, in front of the chest
+const gripWorld = () => { const g = gripLocal(); return [cat.x + cat.dir * g[0] * S, groundY + cat.y + g[1] * S]; };
+
+// continuous values, run every frame so leaving a state in any way still eases out
+function felineAnimate(dt) {
+  const f = fel, to = (k, v, tau) => { f[k] = lerp(f[k], v, 1 - Math.exp(-dt / tau)); }, bn = cat.state === 'bunny', held = bn && f.ph !== 'let' && f.ph !== 'out';
+  if (cat.state === 'meerkat') f.rv = 0, cat.rear = -FELINE.meerkat.angle * f.q + f.q * (Math.sin(f.sway * 2.1) * .018 + Math.sin(f.sway * 3.7 + 1) * .01);   // small balance corrections
+  else if (cat.rear) { f.rv = (f.rv || 0) + (-196 * cat.rear - 28 * (f.rv || 0)) * dt; cat.rear += f.rv * dt; if (Math.abs(cat.rear) < .002) cat.rear = f.rv = 0; }   // interrupted while up: comes down on a soft spring, no snap
+  to('hold', held ? 1 : 0, held ? .1 : .08); to('grip', held && f.rollT > .3 ? 1 : 0, .1);
+  if (bn && f.ph === 'kick') { const u = clamp(f.t / f.dur, 0, 1); to('kick', f.kamp * (1 - .6 * smooth(.55, 1, u)), .05); f.kph += dt * TAU * f.kv * (1 - .45 * smooth(.5, 1, u)); }   // the burst tires toward its end
+  else to('kick', 0, .09);
+  to('regrip', 0, .16); to('wide', cat.state === 'meerkat' ? 1 : 0, .1);
+  const nf = cat.feet && cat.feet[2]; if (cat.state === 'bat' || cat.state === 'meerkat') f.over = true; else if (!nf || cat.roll > .02 || footLocal(nf)[1] > -3) f.over = false;   // changes only while the paw is down
+}
+// limb angles for the back-lying art while something is held (blended over its own idle motion)
+function bunnyLimb(n) {
+  const f = fel, s = Math.sin(f.kph), s2 = Math.sin(f.kph + (f.kmode === 'both' ? .35 : Math.PI + .3)), rg = f.regrip;
+  return n === 'roll_nearF' ? [.12 + s * .05 * f.kick - rg * .4, -7, -9] : n === 'roll_farF' ? [-.42 - s * .05 * f.kick + rg * .35, -4, 3]
+    : n === 'roll_nearB' ? [.62 + s * .36 * f.kick, 5 + s * 4 * f.kick, -4 - s * 3 * f.kick] : n === 'roll_farB' ? [-.02 + s2 * .33 * f.kick, 4 + s2 * 3 * f.kick, s2 * 2 * f.kick]
+    : n === 'roll_head' ? [-.07 + s * .015 * f.kick, 0, 0] : null;
+}
 
 const excite = () => cat.playLog.filter(t => cat.t - t < 8).length;
 function startle() { cat.startleT = 0; cat.puff = 1; cat.fear = 1; cat.tailUp.v += 6; setState('startle'); }
@@ -348,6 +557,8 @@ function brain(dt, p, M) {
   cat.st += dt; cat.cool = Math.max(0, cat.cool - dt);
   cat.sbCool = Math.max(0, cat.sbCool - dt); cat.rubCool = Math.max(0, cat.rubCool - dt); cat.noPetT = Math.max(0, cat.noPetT - dt);
   const ground = cat.state !== 'air';
+  // a finished head-to-tail sweep always wins: brushing past the head may already have started a rub or slow blink
+  if (M.backflip && SWEEPABLE.includes(cat.state)) { cat.bfAir = false; flip(cat.bfDir); cat.vx = 0; setState('backflip'); }   // turn back to the facing the sweep began in
   switch (cat.state) {
     case 'idle': {
       if (mouse.down && !M.petting && !mouse.strokeOnCat && !mouse.consumeTap) { cat.kind = 'manual'; cat.charge = 0; setState('gather'); break; }
@@ -367,14 +578,14 @@ function brain(dt, p, M) {
       if (cat.cool > 0 || !mouse.inside) break;
       if (M.nearPaw && mouse.speed > 260 * S && !M.petting) { cat.feet[2] && setFree(cat.feet[2]); setState('swipe'); break; }
       if (dart || (M.onFloor && cat.t - (cat.lastDart || -9) < .4 && M.adx < 460 * S)) { cat.kind = 'pounce'; cat.target = mouse.x; setState('focus'); break; }
-      if (M.above && ((mouse.vy < -600 * S && M.adx < 340 * S) || (mouse.speed > 1300 * S && M.headDist < 180 * S))) { cat.kind = 'hop'; cat.charge = 0; setState('gather'); break; }
+      if (M.above && ((mouse.vy < -600 * S && M.adx < 340 * S) || (mouse.speed > 1300 * S && M.headDist < 180 * S && !M.sweeping))) { cat.kind = 'hop'; cat.charge = 0; setState('gather'); break; }
       if (M.onFloor && mouse.dwell > .5 && M.inDig) { cat.digSpot = mouse.x; setFree(cat.feet[0]); setFree(cat.feet[2]); setState('dig'); break; }
       // ---- added reactions: lower priority, only reached when no original trigger fired ----
-      if (M.backflip) { cat.bfAir = false; flip(cat.bfDir); cat.vx = 0; setState('backflip'); break; }   // turn back to the facing the sweep began in
       if (M.startle) { startle(); break; }
       if (cat.irk > 1) { cat.irk = 0; setState('irritated'); break; }
       if (cat.petTime > 2.5 && cat.happy > .9) { setFree(cat.feet[0]); setFree(cat.feet[2]); setState('knead'); break; }
       if (excite() >= 3) { cat.playLog = []; cat.zoomDir = cat.x < W / 2 ? 1 : -1; cat.feet.forEach(setFree); setState('zoomies'); break; }
+      if (felineDecide(M)) break;
       if (M.rubZone && cat.rubCool <= 0) { cat.rubType = M.rubAbove ? 'forehead' : 'chin'; setState('rub'); break; }
       if (M.faceDwell && cat.sbCool <= 0) { setState('slowblink'); break; }
       if (M.stalk) { setState('stalk'); break; }
@@ -475,6 +686,7 @@ function brain(dt, p, M) {
       }
       break;
     }
+    case 'bat': case 'meerkat': case 'bunny': felineBrain(dt, p, M); break;
     case 'land': { cat.x += cat.vx * dt; cat.vx *= Math.pow(.02, dt); if (cat.st > .3) setState('settle'); break; }
     case 'settle': { if (cat.st > .35) { cat.cool = .5; setState('idle'); } break; }
   }
@@ -505,6 +717,14 @@ function poseTargets(p) {
     case 'roll': { const r = cat.roll, ext = Math.hypot(p.bodyRx * Math.sin(r), p.bodyRy * Math.cos(r)); T.lift = r > .02 ? L + p.bodyRy * .8 - ext * .95 : 0; break; }
     case 'backflip': if (!cat.bfAir) { const c = ease(Math.min(1, st / .14)); T.lift = L * .4 * c; T.sy = 1 - .12 * c; T.sx = 1 + .06 * c; T.pitch = -.08 * c; }
       else { T.sx = .96; T.sy = .94; } break;
+    case 'bat': { const b = fel.b; if (!b) break; const hi = clamp((-60 - b.aim[1]) / 90, -.4, 1), far = clamp(overReach(b.paw, b.aim, cat.Lo, p) / 30, 0, 1), v = b.kind === 'strike' ? 1.35 : b.kind === 'reach' ? .8 : 1;
+      if (b.ph === 'ant') { T.lean = 1.5 * v; T.hip = 0; T.lift = L * .07 * v; T.pitch = -.02 - hi * .03; }                       // weight settles back over the supporting legs
+      else if (b.ph === 'str') { T.lean = (6 + far * 5) * v; T.pitch = .035 * v - hi * .1; T.headDrop = -hi * 2; }
+      else if (b.ph === 'ret') { T.lean = 3 * v; T.pitch = .01; } else { T.lean = 2; T.headDrop = 1.5; } break; }
+    case 'meerkat': { const q = fel.q; if (fel.ph === 'prep') { const c = ease(clamp(fel.t / fel.dur, 0, 1)); T.lift = L * .2 * c; T.lean = -4 * c; T.pitch = -.05 * c; } else if (fel.ph === 'ret') T.lift = L * .16 * Math.sin(Math.PI * clamp(1 - q, 0, 1));
+      else if (fel.b) { const b = fel.b, far = clamp(overReach(b.paw, b.aim, cat.Lo, p) / 24, 0, 1); T.lean = b.ph === 'ant' ? 2 + far * 3 : b.ph === 'str' ? 4 + far * 6 : 2; T.lift = L * (.07 + far * .06); } break; }   // leans into the upright swat
+    case 'bunny': if (cat.roll < .02) { const c = ease(clamp(fel.t / (fel.dur || 1), 0, 1)); T.lift = L * .28 * c; T.pitch = .1 * c; T.headDrop = 9 * c; T.lean = 2 * c; break; }   // curls over the catch, then rolls (same roll as below)
+    case 'bunnyRoll': { const r = cat.roll, ext = Math.hypot(p.bodyRx * Math.sin(r), p.bodyRy * Math.cos(r)); T.lift = r > .02 ? L + p.bodyRy * .8 - ext * .95 : 0; break; }
     case 'startle': { const u = Math.min(1, st / .18), d = st > .55 ? (st - .55) / .35 : 0, a = Math.sin(u * Math.PI / 2) * (1 - ease(Math.min(1, d)) * .7);
       T.lift = -L * .35 * a; T.sy = 1 + .12 * a; T.sx = 1 - .08 * a; T.pitch = -.04 * a; break; }
     case 'retreat': T.lift = L * .25; T.pitch = -.04; T.sy = .94; break;
@@ -578,13 +798,14 @@ function update(dt) {
   // added: a quick sweep from the head back along the spine past the tail → backflip (measured in the facing the sweep started in,
   // because the kitten turns toward the cursor as it passes behind)
   { const H = Lo0.head, B = Lo0.body, nearHead = ((lmx - H.cx) / (H.rx * 1.25)) ** 2 + ((lmy - H.cy) / (H.ry * 1.25)) ** 2 < 1;
-    M.backflip = false;
-    if (!mouse.inside || cat.state !== 'idle') cat.sweep = null;
-    else if (nearHead && (!cat.sweep || cat.t - cat.sweep.t > .8)) cat.sweep = { t: cat.t, wx: mouse.x, dir: cat.dir };   // starts where the cursor first touches the head
+    M.backflip = M.sweeping = false;
+    if (!mouse.inside || !SWEEPABLE.includes(cat.state) || (mouse.down && !mouse.strokeOnCat)) cat.sweep = null;
+    else if (nearHead && (!cat.sweep || cat.dir === cat.sweep.dir)) cat.sweep = { t: cat.t, wx: mouse.x, dir: cat.dir };   // the clock starts when the cursor leaves the head
     else if (cat.sweep) {
       const sx = (mouse.x - cat.x) * cat.sweep.dir / S, back = (cat.sweep.wx - mouse.x) * cat.sweep.dir / S, dtS = cat.t - cat.sweep.t, ly = (mouse.y - oy) / S;
-      if (ly > B.cy + B.ry * .9 || back < -20 || dtS > .8) cat.sweep = nearHead && cat.dir === cat.sweep.dir ? { t: cat.t, wx: mouse.x, dir: cat.dir } : null;               // dropped below the back, went forward, or too slow
-      else if (sx < B.cx - B.rx * .9) { M.backflip = back > B.rx * 1.3 && back / Math.max(dtS, .05) > 180; cat.bfDir = cat.sweep.dir; cat.sweep = null; }
+      if (ly > B.cy + B.ry * .9 || back < -20 || dtS > .8) cat.sweep = null;               // dropped below the back, went forward, or too slow
+      else if (sx < B.cx - B.rx * .9) { M.backflip = -mouse.vx * cat.sweep.dir / S > 180; cat.bfDir = cat.sweep.dir; cat.sweep = null; }   // slower than this is petting
+      else M.sweeping = back > 0 && Math.abs(mouse.vx) > Math.abs(mouse.vy);
     } }
   const rough = mouse.inside && !onFloor && (overBody || overHead) && mouse.speed > 450 * S && mouse.speed < 1100 * S && (cat.state === 'idle' || affect);
   cat.irk = rough ? cat.irk + dt * 1.1 : Math.max(0, cat.irk - dt * .5);
@@ -594,8 +815,11 @@ function update(dt) {
   cat.happy = clamp(cat.happy + (M.stroking || cat.state === 'knead' ? dt * 1.3 : -dt * .7), 0, 1);
   if (M.stroking) { addXP(dt * .012); if (Math.random() < dt * 3 * cat.happy) spawn('heart', mouse.x, mouse.y - 10); }
 
+  felineSense(dt, p, M, Lo0, overBody, overHead);
   brain(dt, p, M);
-  if (cat.state === 'roll') { const t = cat.st, R = 1.15; cat.roll = t < .6 ? R * ease(t / .6) : t < 3 ? R : R * (1 - ease(Math.min(1, (t - 3) / .6))); } else cat.roll = 0;
+  felineAnimate(dt);
+  if (cat.state === 'bunny') cat.roll = 1.15 * fel.rollT;
+  else if (cat.state === 'roll') { const t = cat.st, R = 1.15; cat.roll = t < .6 ? R * ease(t / .6) : t < 3 ? R : R * (1 - ease(Math.min(1, (t - 3) / .6))); } else cat.roll = 0;
   cat.puff = cat.state === 'startle' ? 1 : Math.max(0, cat.puff - dt * .9);
   cat.fear = lerp(cat.fear, cat.state === 'startle' || cat.state === 'retreat' ? 1 : 0, Math.min(1, .1 * dt * 60));
 
@@ -617,9 +841,9 @@ function update(dt) {
 
   // moods
   const sm = 1 - Math.pow(.01, dt);
-  const huntT = cat.state === 'gather' || cat.state === 'air' ? 1 : cat.state === 'focus' ? .8 : cat.state === 'dig' || cat.state === 'inspect' ? .35 : cat.state === 'stalk' ? .6 : 0;
+  const huntT = cat.state === 'gather' || cat.state === 'air' ? 1 : cat.state === 'focus' ? .8 : cat.state === 'dig' || cat.state === 'inspect' ? .35 : cat.state === 'stalk' ? .6 : cat.state === 'bat' && fel.b ? (fel.b.kind === 'strike' ? .8 : .3) : cat.state === 'bunny' ? .5 : 0;
   cat.hunt = lerp(cat.hunt, huntT, sm);
-  cat.curious = lerp(cat.curious, mouse.inside && M.headDist < p.headR * 3.4 * S && !M.petting ? 1 : 0, sm * .6);
+  cat.curious = lerp(cat.curious, mouse.inside && (M.headDist < p.headR * 3.4 * S || cat.state === 'meerkat') && !M.petting ? 1 : 0, sm * .6);
   cat.dil = lerp(cat.dil, clamp(lerp(.85, .22, p.lid) + cat.hunt * .75 + cat.curious * .15 + cat.happy * .12 + (cat.state === 'swipe' ? .3 : 0) + cat.fear * .6, 0, 1), .08 * k);
 
   // blink: fast close, slower open, sometimes double
@@ -679,6 +903,13 @@ function update(dt) {
         else if (t < .6) { const [vx, vy] = norm(lmx - a[0], lmy - a[1]), reach = Math.min(L * 1.35, Math.hypot(lmx - a[0], lmy - a[1]));
           [tx, ty] = [a[0] + vx * reach, Math.min(0, a[1] + vy * reach)]; }
         else [tx, ty] = [rest[2], 0];
+      } else if (front && fel.b && fel.b.paw === i && (cat.state === 'bat' || cat.state === 'meerkat')) {   // the striking paw (timed path, no lag)
+        const sh = shoulder(i, Lo, p); setPaw(i, batPaw(fel.b, i, cat.state === 'bat' ? padRest(i) : tuckPaw(i, sh)), Lo, p); return;
+      } else if (cat.state === 'meerkat' && front) {              // folded loosely against the chest; reaches for the floor on the way down
+        const sh = shoulder(i, Lo, p), tk = tuckPaw(i, sh), R = padRest(i), u = smooth(.12, .62, fel.q), cur = pawAt(i), g = Math.min(1, (fel.ph === 'hold' ? .16 : .4) * k);
+        setPaw(i, [lerp(cur[0], lerp(R[0], tk[0], u), g), lerp(cur[1], lerp(R[1], tk[1], u), g)], Lo, p); return;
+      } else if (cat.state === 'bunny' && fel.ph !== 'out' && fel.ph !== 'let' && front) {   // both paws close around the target
+        const g = GRIP, cur = pawAt(i), t = (fel.ph === 'grab' ? lerp(.08, .3, clamp(fel.t / .2, 0, 1)) : .4) * k; setPaw(i, [lerp(cur[0], g[0] + (i ? 8 : 36), Math.min(1, t)), lerp(cur[1], g[1] + (i ? 8 : 10), Math.min(1, t))], Lo, p); return;
       } else if (cat.state === 'dig' && front) {
         const spot = clamp(spotL, rest[2] + 4, rest[2] + L * .9) - (i === 0 ? 5 : 0);
         const ph = cat.st * 12 + (i === 0 ? Math.PI : 0);
@@ -689,23 +920,23 @@ function update(dt) {
       } else if (cat.state === 'knead' && front) {                // alternating presses in place
         const ph = cat.st * 7 + (i === 0 ? Math.PI : 0);
         [tx, ty] = [rest[i] + 3, -Math.max(0, Math.sin(ph)) * L * .25]; r = .35;
-      } else if (cat.state === 'backflip') {                      // takeoff: hinds push long, fronts reach up and back → tuck → reach for the floor
+      } else if (cat.state === 'backflip') {                      // takeoff: hinds push long, fronts reach forward → tuck → reach for the floor
         const u = cat.bfU || 0;
-        if (u < .22) [tx, ty] = front ? [a[0] - L * .15, a[1] - L * .35] : [a[0] - L * .35, a[1] + L * 1.05];
+        if (u < .22) [tx, ty] = front ? [a[0] + L * .6, a[1] + L * .45] : [a[0] - L * .35, a[1] + L * 1.05];
         else if (u < .78) [tx, ty] = front ? [a[0] + L * .3, a[1] + L * .55] : [a[0] + L * .05, a[1] + L * .5];
         else [tx, ty] = front ? [a[0] + L * .2, a[1] + L * .95] : [a[0] - L * .1, a[1] + L * .95];
         r = .5;
-      } else if (cat.state === 'roll') {                          // paws up and loose, slow paddle
-        const t = cat.st, upAmt = t > 3 ? 1 - ease(Math.min(1, (t - 3) / .5)) : 1;
+      } else if (cat.state === 'roll' || cat.state === 'bunny') {   // paws up and loose, slow paddle
+        const t = cat.st, upAmt = cat.state === 'bunny' ? smooth(0, .55, fel.rollT) : t > 3 ? 1 - ease(Math.min(1, (t - 3) / .5)) : 1;
         const ux = -Math.sin(cat.roll), uy = -Math.cos(cat.roll), pad = Math.sin(cat.t * 3 + i * 1.7) * 4, lp = L * (front ? .7 : .55);
         [tx, ty] = [lerp(rest[i], a[0] + ux * lp + pad, upAmt), lerp(0, a[1] + uy * lp + pad * .5, upAmt)]; r = .2;
       }
       f.fx = lerp(f.fx, tx, Math.min(1, r * k)); f.fy = lerp(f.fy, ty, Math.min(1, r * k));
       return;
     }
-    const restWX = cat.x + cat.dir * S * (rest[i] + (gathering && !front ? 9 : 0)) + cat.vx * .14;
+    const restWX = cat.x + cat.dir * S * (rest[i] + (gathering && !front ? 9 : 0) + (i === 1 ? 15 * fel.wide : 0)) + cat.vx * .14;
     if (f.mode === 'ground') {
-      f.y = lerp(f.y, 0, Math.min(1, .35 * k));
+      f.y = lerp(f.y, 0, Math.min(1, (cat.rear < -.05 ? .12 : .35) * k));
       const off = f.wx - restWX, pair = cat.feet[front ? (i === 0 ? 2 : 0) : (i === 1 ? 3 : 1)];
       if (Math.abs(off) > stride && f.y > -1.5 && pair.mode !== 'step' && stepping() < 2) { f.mode = 'step'; f.t = 0; f.from = f.wx; }
     }
@@ -730,7 +961,7 @@ function update(dt) {
 
   // tail: balance springs
   const tUp = { idle: 1, swipe: 1, dig: .8, inspect: .9, focus: .3, gather: .25, air: .5, land: .7, settle: .85,
-    stalk: .3, zoomies: .75, slowblink: 1, rub: 1.1, knead: 1.05, roll: .6, startle: 1.25, retreat: -.35, irritated: .85, backflip: .5 }[cat.state];
+    stalk: .3, zoomies: .75, slowblink: 1, rub: 1.1, knead: 1.05, roll: .6, startle: 1.25, retreat: -.35, irritated: .85, backflip: .5, bat: .95, meerkat: 1 - .8 * fel.q, bunny: .6 }[cat.state];
   let tSw = cat.state === 'gather' || cat.state === 'focus' ? Math.sin(cat.t * 16) * .35 * cat.hunt
     : cat.state === 'idle' ? Math.sin(cat.t * (Math.abs(cat.vx) > 5 ? 3 : 1.6)) * .3 + cat.happy * .2 : 0;
   if (cat.state === 'stalk') tSw = Math.sin(cat.t * 16) * .3;                                          // focus: twitch
@@ -739,6 +970,9 @@ function update(dt) {
   else if (cat.state === 'retreat') tSw = Math.sin(cat.t * 20) * .05;                                   // retreat: tucked, trembling
   else if (cat.state === 'roll') tSw = Math.sin(cat.t * 2) * .4;
   else if (cat.state === 'rub' || cat.state === 'knead') tSw = Math.sin(cat.t * 1.4) * .15;
+  if (cat.state === 'bat') tSw = Math.sin(cat.t * (fel.b && fel.b.ph === 'obs' ? 3 : 13)) * (fel.b && fel.b.kind === 'strike' ? .32 : .16);   // tip twitches while aiming
+  else if (cat.state === 'meerkat') tSw = -Math.sin(fel.sway * 2.1) * .28 * fel.q;                      // counterbalances the sway
+  else if (cat.state === 'bunny') tSw = Math.sin(cat.t * 6) * .5 * fel.kick;
   const dvx = (cat.vx - cat.prevVx) / S, dvy = (cat.vy - cat.prevVy) / S;
   cat.prevVx = cat.vx; cat.prevVy = cat.vy;
   cat.tailSway.v += -dvx * cat.dir * .004;
@@ -1492,8 +1726,8 @@ function headInv(Lo, p, u) {   // cat-local point → head art space (for the ga
 }
 
 // two-bone IK. side +1: the joint falls behind the line (elbow), -1: in front of it (knee). Bones may stretch up to 12%.
-function ik3(A, T, l1, l2, side) {
-  const q = dst(A, T) / ((l1 + l2) * .995), st = clamp(q < 1 ? lerp(1, q, .5) : q, .86, 1.12); l1 *= st; l2 *= st;
+function ik3(A, T, l1, l2, side, rigid) {
+  const q = dst(A, T) / ((l1 + l2) * .995), st = rigid ? 1 : clamp(q < 1 ? lerp(1, q, .5) : q, .86, 1.12); l1 *= st; l2 *= st;
   const d = clamp(dst(A, T), Math.abs(l1 - l2) + .01, l1 + l2 - .01);
   const a = ang(A, T) + side * Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
   return { j: [A[0] + Math.cos(a) * l1, A[1] + Math.sin(a) * l1], st };
@@ -1515,15 +1749,21 @@ function legRig3(Lo, p) {
     let tgt = [rest3(p).B0[0] + (U[n][0] - rest3(p).B0[0]) * BODY_SX + fx - rest[i], U[n][1] + fy];   // paws follow the compact body
     const root = bm.pt(P[0]), free = f.mode === 'free' || fy < -2;
     const rw = clamp(cat.roll / 1.15, 0, 1);
-    if (rw > 0) {   // rolled over: legs relax and curl toward the belly with a slow paddle (side-view limbs can't point straight up)
+    const holding = cat.state === 'bunny' && g.front && fel.ph !== 'out' && fel.ph !== 'let';      // keeps its grip while tipping over
+    if (rw > 0 && !holding) {   // rolled over: legs relax and curl toward the belly with a slow paddle (side-view limbs can't point straight up)
       const pr = bm.pt(P[n]), bc = bm.C, pad = Math.sin(cat.t * 3 + i * 1.7) * 3;
       const cur = [lerp(pr[0], bc[0], .28) + pad, lerp(pr[1], bc[1], .28) + pad * .4];
       tgt = [lerp(tgt[0], cur[0], rw * .9), lerp(tgt[1], cur[1], rw * .9)];
     }
+    const rigid = (g.front && (cat.state === 'bat' || cat.state === 'bunny') && f.mode === 'free') || cat.state === 'meerkat';   // new behaviours: bones keep their exact length
+    if ((cat.state === 'backflip' && cat.bfAir) || (rigid && g.front) || (cat.state === 'bunny' && rw > 0)) {   // tucked legs stop at the tightest fold the painted leg can take; tighter and the paw mesh turns inside out
+      const d = dst(root, tgt), m = dst(U[0], U[n]) * (g.front ? .7 : .84) * (cat.state === 'bunny' && (!g.front || fel.ph === 'out') ? smooth(0, .25, rw) : 1);
+      if (d < m) { const a = ang(root, tgt); tgt = [root[0] + Math.cos(a) * m, root[1] + Math.sin(a) * m]; }
+    }
     let pts, pawRot = 0;
     if (g.front) {                                      // shoulder → elbow (bends back) → wrist
       const short = dst(U[0], U[2]) - dst(root, tgt); if (short > 0) root[1] -= short * .35;   // scapula rises in a crouch
-      const l2 = dst(U[1], U[2]), r = ik3(root, tgt, dst(U[0], U[1]), l2, 1), a2 = ang(r.j, tgt);
+      const l2 = dst(U[1], U[2]), r = ik3(root, tgt, dst(U[0], U[1]), l2, 1, rigid), a2 = ang(r.j, tgt);
       pts = [root, r.j, [r.j[0] + Math.cos(a2) * l2 * r.st, r.j[1] + Math.sin(a2) * l2 * r.st]];
       if (free) pawRot = (a2 - ang(U[1], U[2])) * .6;
     } else {                                            // hip → knee (bends forward) → hock → paw
@@ -1588,7 +1828,7 @@ function headMap(Lo, p) {
 // one continuous leg image (composed from the pack at rest) bent by a weighted mesh along the whole bone chain:
 // body → upper bone → lower bone(s) → paw, each vertex blending between neighbouring bones near the joints (linear blend skinning)
 const LEG_IMG = ['leg_farF', 'leg_farB', 'leg_nearF', 'leg_nearB'], LEG_IMG_NEW = ['leg_front_far', 'leg_hind_far', 'leg_front_near', 'leg_hind_near'];
-function skinLeg(r, name) {
+function skinLeg(r, name, fromY = 0) {   // fromY: only the part below that art row
   const im = art(name), L = LAY(name); if (!im || !L || !cat.Lo) return false;
   const { P, pts, pawRot } = r, n = P.length - 1, maps = [bodyMap(cat.Lo, cat.p).pt];
   for (let k = 0; k < n; k++) maps.push(boneMap(P[k], P[k + 1], pts[k], pts[k + 1]));
@@ -1617,6 +1857,7 @@ function skinLeg(r, name) {
   }
   const at = (i, j) => V[j * (cols + 1) + i];
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    if (rowY[j] < fromY) continue;
     const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
     texTri(im, a.s, b.s, c.s, a.d, b.d, c.d); texTri(im, a.s, c.s, d.s, a.d, c.d, d.d);
   }
@@ -1875,7 +2116,8 @@ function drawCat() {
   const sh = clamp(1 + cat.y / (300 * S), .35, 1) * (1 + smooth(.4, 1, clamp(cat.roll / 1.15, 0, 1)) * .45);   // broader while lying on the back
   const sg = ctx.createRadialGradient(ox, groundY + 2, 0, ox, groundY + 2, Lo.body.rx * 1.6 * S * sh);
   sg.addColorStop(0, 'rgba(40,60,50,.22)'); sg.addColorStop(1, 'rgba(40,60,50,0)');
-  ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(ox - cat.dir * 10 * S, groundY + 2, Lo.body.rx * 1.6 * S * sh, 14 * S * sh, 0, 0, TAU); ctx.fill();
+  const up_ = smooth(0, 1, -cat.rear);   // upright: the shadow gathers under the hind paws
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(ox - cat.dir * (10 + 22 * up_) * S, groundY + 2, Lo.body.rx * (1.6 - .5 * up_) * S * sh, 14 * S * sh, 0, 0, TAU); ctx.fill();
   for (const l of R) { const wx = ox + cat.dir * S * l.foot[0], wy = oy + l.foot[1] * S;
     const a = clamp(1 - (groundY - wy) / (30 * S), 0, 1) * .3;
     if (a > 0 && cat.roll < .05) { ctx.fillStyle = `rgba(30,40,35,${a})`; ctx.beginPath(); ctx.ellipse(wx, groundY + 1, 18 * S, 3.2 * S, 0, 0, TAU); ctx.fill(); } }
@@ -1908,7 +2150,9 @@ function drawSideView(Lo, p, R) {
   inFrame(() => bodyFrame(Lo, p, pf), () => lay('chest_base'));          // chest fill behind the forelegs
   drawTail3(Lo, p);                                                       // (tail art is fluffy enough: no extra wisps)
   inFrame(() => bodyFrame(Lo, p, pf), () => { lay('torso'); lay('belly_fluff'); }); if (!art('body_underlay')) drawArtFur('body');   // new art carries its own fur edge
-  if (NEWFACE() && art('neck_ring')) inFrame(() => bodyFrame(Lo, p, pf), () => lay('neck_ring'));   // chest + neck: behind the near legs, so the near foreleg reads in front of the chest fur
+  if (NEWFACE() && art('neck_ring')) { const nq = smooth(.05, .6, -cat.rear), nr = LAY('neck_ring');
+    if (nq > 0) skin3('neck_ring', bodyMap(Lo, p).pt, headMap(Lo, p), (ax, ay) => (1 - smooth(nr.y + nr.h * .3, nr.y + nr.h * .8, ay)) * nq, 5, 7);   // upright: its top follows the head, its base stays on the chest
+    else inFrame(() => bodyFrame(Lo, p, pf), () => lay('neck_ring')); }   // chest + neck: behind the near legs, so the near foreleg reads in front of the chest fur
   if (LAY('throat') && art('throat')) {   // throat / chest underlay (pounce pack): behind the head and the near shoulder root;
     const t = LAY('throat'), y0 = t.y + t.h * .15, y1 = t.y + t.h * .55;   // its top rides the head (so tilts never open the jaw), its bottom stays on the chest
     skin3('throat', bodyMap(Lo, p).pt, headMap(Lo, p), (ax, ay) => 1 - smooth(y0, y1, ay), 4, 6); }
@@ -1917,8 +2161,10 @@ function drawSideView(Lo, p, R) {
   if (LAY('chest_ruff') && art('chest_ruff')) { const r2 = R[2], cr = LAY('chest_ruff'), y0 = PV('P6')[1] + 10, y1 = cr.y + cr.h;   // chest ruff: lower fur follows the near front leg
     skin3('chest_ruff', bodyMap(Lo, p).pt, boneMap(r2.P[0], r2.P[1], r2.pts[0], r2.pts[1]), (ax, ay) => smooth(y0, y1, ay) * .65, 4, 6); }
   { const hb = LAY(HEAD()), y0 = hb.y + hb.h * .72, y1 = hb.y + hb.h;   // base of the head stays on the neck
-    skin3(HEAD(), headMap(Lo, p), bodyMap(Lo, p).pt, (ax, ay) => smooth(y0, y1, ay) * .8, 6, 8); }
+    const nk = 1 - smooth(0, .5, -cat.rear);                             // upright: the neck fur covers the join, so the head keeps its own shape
+    skin3(HEAD(), headMap(Lo, p), bodyMap(Lo, p).pt, (ax, ay) => smooth(y0, y1, ay) * .8 * nk, 6, 8); }
   inFrame(() => headFrame(Lo, p), () => drawHead3(Lo, p));
+  if (fel.over) skinLeg(R[2], art(LEG_IMG_NEW[2]) ? LEG_IMG_NEW[2] : LEG_IMG[2], R[2].P[1][1] - .01);   // a raised near forearm passes in front of the face
   const h = Lo.head;
   if (!NEWFACE()) { const hp = headPose(Lo); ctx.save(); ctx.translate(hp.x, hp.y); ctx.rotate(hp.rot); ctx.translate(-h.cx, -h.cy); drawArtFur('head'); ctx.restore(); }   // the new head's own fur edge is clean
 }
@@ -1931,7 +2177,8 @@ function drawRollPose(Lo, p, rp) {
   const u = smooth(.42, .95, rp), t = cat.t, k = 1 / K3, live = 1 + (1 - u) * 1.6;      // limbs flail more while rolling in / out
   const tip = (1 - easeOutBack(u)) * .65;                                                // arrives still tipped, rocks flat
   ctx.save();
-  ctx.translate(Lo.body.cx, 0); ctx.rotate(tip); ctx.translate(0, -Math.abs(tip) * 6);
+  const rock = fel.grip * (Math.sin(cat.t * 2.3) * .035 + Math.sin(fel.kph * .5) * .02 * fel.kick);      // gentle rolling while wrestling
+  ctx.translate(Lo.body.cx, 0); ctx.rotate(tip + rock); ctx.translate(0, -Math.abs(tip) * 6);
   const ANIM = {
     roll_tail: [Math.sin(t * 2.2) * .16 + cat.tailSway.x * .25, 1],
     roll_farB: [Math.sin(t * 3.0 + 1.1) * .1 * live, 1], roll_farF: [Math.sin(t * 3.0 + 2.6) * .1 * live, 1],
@@ -1941,8 +2188,9 @@ function drawRollPose(Lo, p, rp) {
   };
   for (const n of RR.order) {
     const q = RR.parts[n], im = art(n); if (!q || !im) continue;
-    const [a, sy] = ANIM[n] || [0, 1], pvx = (q.px - .5) * q.w, pvy = (q.py - .5) * q.h;
+    let [a, sy] = ANIM[n] || [0, 1]; const bl = fel.grip > .01 && bunnyLimb(n), pvx = (q.px - .5) * q.w, pvy = (q.py - .5) * q.h;
     ctx.save();
+    if (bl) { a = lerp(a, bl[0], fel.grip); ctx.translate(bl[1] * fel.grip, bl[2] * fel.grip); }
     ctx.translate((q.cx - RR.body[0]) * k, (q.cy - RR.floor) * k); ctx.rotate((q.rot || 0) * Math.PI / 180); ctx.scale(q.s * k, q.s * k);
     ctx.translate(pvx, pvy); ctx.rotate(a); ctx.scale(1, sy); ctx.translate(-pvx, -pvy);
     ctx.drawImage(im, -q.w / 2, -q.h / 2, q.w, q.h);
@@ -1994,11 +2242,12 @@ function drawDebug() {
 function drawCursor() {
   if (!mouse.inside) return;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const r = mouse.down ? 5 : 7;
-  const g = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, r * 3.5);
+  const h = fel.hold, gw = h > .01 ? gripWorld() : null, mx = gw ? lerp(mouse.x, gw[0], h) : mouse.x, my = gw ? lerp(mouse.y, gw[1], h) : mouse.y;   // while grabbed, the light is pulled to the kitten's chest
+  const r = (mouse.down ? 5 : 7) * (1 + h * .45);
+  const g = ctx.createRadialGradient(mx, my, 0, mx, my, r * 3.5);
   g.addColorStop(0, 'rgba(255,40,40,.95)'); g.addColorStop(.3, 'rgba(255,40,40,.55)'); g.addColorStop(1, 'rgba(255,40,40,0)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(mouse.x, mouse.y, r * 3.5, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#fff4f4'; ctx.beginPath(); ctx.arc(mouse.x, mouse.y, r * .45, 0, TAU); ctx.fill();
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(mx, my, r * 3.5, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#fff4f4'; ctx.beginPath(); ctx.arc(mx, my, r * .45, 0, TAU); ctx.fill();
 }
 
 function frame(now) {
@@ -2013,6 +2262,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 const BGQ = new URLSearchParams(location.search).get('bg');   // inspection aid: ?bg=222222 forces a flat backdrop
+window.__kitten.groundY = () => groundY; window.__kitten.S = () => S;   // test hooks
 window.__kitten.step = (dt = 1 / 60) => update(dt);   // test hook: advance the simulation one frame
 applyCoat('black');
 mouse.px = mouse.x; mouse.py = mouse.y;
