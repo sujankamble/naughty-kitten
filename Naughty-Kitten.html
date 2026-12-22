@@ -277,7 +277,7 @@ function layout(p, P) {
     head.cx = n2[0] + hx * c3 - hy * s3 + REARH[0] * q; head.cy = n2[1] + hx * s3 + hy * c3 + REARH[1] * q; head.rot += cat.rear * .1;
     [body.cx, body.cy] = up([body.cx, body.cy]); body.rot += cat.rear;
     att.forEach((a, i) => { att[i] = up(a); }); [tb[0], tb[1]] = up(tb);
-    if (poseArt()) { const w = smooth(.2, 1, q), h = upPt(...POSE.up.head), t = upPt(...POSE.up.tail);   // the pack's upright proportions
+    if (poseArt()) { const w = smooth(.2, 1, q), h = upPt(POSE.up.head[0] - 22 * fel.reach, POSE.up.head[1]), t = upPt(...POSE.up.tail);   // the pack's upright proportions
       head.cx = lerp(head.cx, h[0] + cat.headDX - (fel.lean || 0) * 95, w); head.cy = lerp(head.cy, h[1] + cat.headDY + P.lift, w); tb[0] = lerp(tb[0], t[0], w); tb[1] = lerp(tb[1], t[1], w); }
   }
   const ly = lieQ();
@@ -337,7 +337,7 @@ function ik(ax, ay, bx, by, l1, l2) {
 }
 
 // ---------------- behaviour ----------------
-const SWEEPABLE = ['idle', 'rub', 'slowblink', 'bat'];   // states a backflip sweep can be drawn over
+const SWEEPABLE = ['idle', 'rub', 'slowblink', 'bat', 'meerkat'];   // states a backflip sweep can be drawn over
 function setState(s) { if (cat.push) { cat.push = null; if (cat.feet) cat.feet.forEach(setGround); } cat.state = s; cat.st = 0; }
 function flip(d) { if (d === cat.dir) return; cat.dir = d; cat.flipT = .22; cat.tailSway.v += 4 * (Math.random() < .5 ? 1 : -1); }
 
@@ -355,10 +355,10 @@ const rnd = (a, b) => a + Math.random() * (b - a), rndA = q => rnd(q[0], q[1]);
 const fel = cat.fel = { batT: 0, meerT: 0, bunT: 0, batN: .25, meerN: .45, bunN: .7, batCool: 0, meerCool: 0, bunCool: 0, bouts: 0, boutAt: -9,
   b: null,                                  // the paw strike in progress (shared by 'bat' and the upright swat)
   ph: '', t: 0, dur: 0, q: 0, q0: 0, swats: 0, sway: 0,        // meerkat / bunny phase; q = how far risen
-  hold: 0, kick: 0, kph: 0, kmode: 'alt', bursts: 0, rollT: 0, regrip: 0, wide: 0, lean: 0, arm: 0 };
+  hold: 0, kick: 0, kph: 0, kmode: 'alt', bursts: 0, rollT: 0, regrip: 0, wide: 0, lean: 0, arm: 0, pad: 0, reach: 0 };
 cat.rear = 0;                               // body rotation about the hips while rising (0 = on all fours)
 window.__kitten.FELINE = FELINE;            // configuration / test hook
-const tuckPaw = (i, sh) => { const P = upQ() > 0 && posePoint(i, 'paw'), w = P ? P[1] : 0, b = tuckPaw0(i, sh); return P ? [lerp(b[0], P[0][0] + Math.sin(fel.sway * 1.9 + i) * 1.5, w), lerp(b[1], P[0][1] + Math.sin(fel.sway * 2.6 + i * 1.3) * 2, w)] : b; };
+const tuckPaw = (i, sh) => { const P = upQ() > 0 && posePoint(i, 'paw'); if (P && i && fel.reach > 0) { const h = upPt(...POSE.up.hang); P[0] = [lerp(P[0][0], h[0], fel.reach), lerp(P[0][1], h[1], fel.reach)]; } const w = P ? P[1] : 0, b = tuckPaw0(i, sh); return P ? [lerp(b[0], P[0][0] + Math.sin(fel.sway * 1.9 + i) * 1.5, w), lerp(b[1], P[0][1] + Math.sin(fel.sway * 2.6 + i * 1.3) * 2, w)] : b; };
 const tuckPaw0 = (i, sh) => [sh[0] + 34 + (i ? 0 : 6) + Math.sin(fel.sway * 1.9 + i) * 1.5, sh[1] + 36 + Math.sin(fel.sway * 2.6 + i * 1.3) * 2];   // bent wrists hovering at the chest
 const armLen = i => { const P = LEG3[i].piv.map(PV).map(uA); return dst(P[0], P[2]); };
 const padRest = i => { const w = uA(PV(LEG3[i].piv[2])), x = rest3(cat.p || params(shown)).B0[0]; return [x + (w[0] - x) * BODY_SX + 5, w[1] + 12]; };   // middle of the planted front paw
@@ -395,7 +395,7 @@ function felineDecide(M) {
     bunnyStart(); return true; }
   if (f.meerT > f.meerN && f.meerCool <= 0) { f.meerT = 0; f.meerN = rndA(F.meerkat.notice);
     if (Math.random() < F.meerkat.ignore) { felineCool('meerCool', [1.5, 3]); return false; }        // only looks up
-    f.q = 0; f.swats = 0; f.b = null; felPhase('prep', rnd(.25, .45)); cat.vx = 0; setState('meerkat');
+    f.q = 0; f.swats = 0; f.b = null; felPhase('prep', rnd(.42, .56)); cat.vx = 0; setState('meerkat');
     if (cat.feet[1].mode === 'ground') Object.assign(cat.feet[1], { mode: 'step', t: 0, from: cat.feet[1].wx });       // widens the stance with one small hind step before rising
     f.step3 = false; return true; }
   if (f.batT > f.batN && f.batCool <= 0) { f.batT = 0; f.batN = rndA(F.swat.notice);
@@ -408,12 +408,12 @@ const felPhase = (ph, dur) => { fel.ph = ph; fel.t = 0; fel.dur = dur; };
 // ---- batting ----
 function batPlan(M, upright) {
   const sp = mouse.speed / S, u = Math.random();
-  const kind = upright ? (u < .6 ? 'tap' : 'double')
+  const kind = upright ? (sp < 260 ? 'reach' : u < .6 ? 'tap' : 'double')
     : sp > 330 ? (u < .6 ? 'strike' : u < .8 ? 'double' : 'alt')
     : sp < 120 ? (u < .5 ? 'reach' : u < .85 ? 'tap' : 'double')
     : (u < .35 ? 'tap' : u < .6 ? 'double' : u < .85 ? 'alt' : 'strike');
   const Lo = cat.Lo, p = cat.p, t = [M.lmx, M.lmy], a = overReach(2, t, Lo, p), b = overReach(0, t, Lo, p);
-  const paw = upright ? 2 : Math.abs(a - b) > 6 ? (a < b ? 2 : 0) : t[1] < -95 ? (Math.random() < .65 ? 0 : 2) : (Math.random() < .72 ? 2 : 0);   // the paw that reaches better; high targets favour the far one
+  const paw = upright ? 0 : Math.abs(a - b) > 6 ? (a < b ? 2 : 0) : t[1] < -95 ? (Math.random() < .65 ? 0 : 2) : (Math.random() < .72 ? 2 : 0);   // the paw that reaches better; high targets favour the far one
   const n = kind === 'double' ? 2 : kind === 'alt' ? (Math.random() < .6 ? 2 : 3) : 1;
   const b0 = { kind, paw, left: n, first: true, upright, aim: t.slice(), vig: rnd(.8, 1.15), hit: false };
   batPhase(b0, 'ant'); return b0;
@@ -423,6 +423,7 @@ function batPhase(b, ph) {
   b.ph = ph; b.t = 0;
   b.dur = ph === 'ant' ? (hard ? rnd(.2, .24) : soft ? rnd(.34, .4) : b.first ? rnd(.24, .36) : .2)
     : ph === 'str' ? (hard ? rnd(.08, .1) : soft ? rnd(.3, .42) : rnd(.11, .16))
+    : ph === 'stay' ? rnd(.45, .95)
     : ph === 'ret' ? (hard ? rnd(.18, .24) : soft ? rnd(.3, .35) : b.left > 1 ? rnd(.18, .22) : rnd(.24, .33))
     : rnd(.4, 1.2);
   const f = cat.feet[b.paw];
@@ -432,14 +433,15 @@ function batPhase(b, ph) {
 const pawAt = i => { const f = cat.feet[i]; if (f.at && f.mode === 'free' && cat.t - f.atT < .04) return f.at.slice(); const [x, y] = footLocal(f), R = padRest(i), r0 = REST(cat.p)[i]; return [R[0] + x - r0, R[1] + y]; };
 function batStep(dt, M) {                                   // returns true when the bout (without the final look) is over
   const b = fel.b, t = [M.lmx, M.lmy], Lo = cat.Lo, p = cat.p; b.t += dt;
-  const gone = !mouse.inside || overReach(b.paw, t, Lo, p) > 60 || t[0] < 20;
+  const gone = !mouse.inside || overReach(b.paw, t, Lo, p) > (b.upright ? 95 : 60) || t[0] < 20;
   if (b.ph === 'ant') {
     const lead = .05; b.aim[0] = lerp(b.aim[0], t[0] + mouse.vx * cat.dir / S * lead, .35); b.aim[1] = lerp(b.aim[1], t[1] + mouse.vy / S * lead, .35);
     if (gone && b.t > .1) { b.left = 1; batPhase(b, 'ret'); }           // hesitates and puts the paw down again
     else if (b.t >= b.dur) {
       if (Math.random() < FELINE.swat.miss * (b.kind === 'strike' ? 1.8 : b.kind === 'reach' ? .4 : 1)) { const a = rnd(0, TAU), d = rnd(20, 32); b.aim[0] += Math.cos(a) * d; b.aim[1] += Math.sin(a) * d; }
       batPhase(b, 'str'); }
-  } else if (b.ph === 'str') { if (b.t >= b.dur) { b.hit = b.hit || dst(pawAt(b.paw), t) < 24; batPhase(b, 'ret'); } }
+  } else if (b.ph === 'str') { if (b.t >= b.dur) { b.hit = b.hit || dst(pawAt(b.paw), t) < 24; batPhase(b, b.upright && b.kind === 'reach' ? 'stay' : 'ret'); } }
+  else if (b.ph === 'stay') { const e = 1 - Math.exp(-dt / .12); b.aim[0] = lerp(b.aim[0], t[0], e); b.aim[1] = lerp(b.aim[1], t[1], e); if (gone || b.t >= b.dur) batPhase(b, 'ret'); }   // the raised paw follows the target
   else if (b.ph === 'ret' && b.t >= b.dur) {
     if (!b.upright) setGround(cat.feet[b.paw]);
     if (--b.left > 0 && !gone) { if (b.kind === 'alt') b.paw = b.paw === 2 ? 0 : 2; b.first = false; batPhase(b, 'ant'); }
@@ -447,8 +449,13 @@ function batStep(dt, M) {                                   // returns true when
   }
   return false;
 }
+const upAim = t => {                          // upright: the far paw reaches in front of the face, never across it, and keeps a little bend in the elbow
+  const sh = shoulder(0, cat.Lo, cat.p), H = cat.Lo.head, x = Math.max(t[0], H.cx + H.rx * 1.02 + 44), d = dst(sh, [x, t[1]]), m = pawReach(0) * .97, k = d > m ? m / d : 1;
+  let q = [sh[0] + (x - sh[0]) * k, sh[1] + (t[1] - sh[1]) * k]; const lx = H.cx + H.rx * 1.02 + 44;
+  if (q[0] < lx) q = [lx, sh[1] - Math.sqrt(Math.max(0, m * m - (lx - sh[0]) ** 2))]; return q; };
 function batPaw(b, i, home) {                               // where the striking paw is: coil → arc through the target → soft return
-  const u = clamp(b.t / b.dur, 0, 1), A = b.aim, soft = b.kind === 'reach';
+  const u = clamp(b.t / b.dur, 0, 1), A = b.upright ? upAim(b.aim) : b.aim, soft = b.kind === 'reach';
+  if (b.ph === 'stay') return A;
   if (b.ph === 'ant') {
     const c = [lerp(home[0], A[0], .3) - 7 * b.vig, Math.min(lerp(home[1], A[1], .5) - 10 * b.vig, home[1] - 16)], e = ease(u);
     return [lerp(b.from[0], c[0], e), lerp(b.from[1], c[1], e)]; }
@@ -460,7 +467,8 @@ function batPaw(b, i, home) {                               // where the strikin
 function setPaw(i, at, Lo, p) {                             // move a free front paw to a point, never past the leg's own length
   const sh = shoulder(i, Lo, p), mx = pawReach(i) * .995, d = clamp(dst(sh, at), armLen(i) * .72 + 18, mx);
   let a = ang(sh, at); a = clamp(a < -2 ? a + TAU : a, -1.15, 1.95);                    // natural swing of the shoulder: from raised in front to just behind vertical, never folded back through the body
-  const R = padRest(i), r0 = REST(p)[i], f = cat.feet[i], q = [sh[0] + Math.cos(a) * d, sh[1] + Math.sin(a) * d];
+  const R = padRest(i), r0 = REST(p)[i], f = cat.feet[i]; if (f.at && cat.t - f.atT < .04) a = f.an + clamp(a - f.an, -.34, .34); f.an = a;   // a target passing close to the shoulder can't flip the leg over in one frame
+  const q = [sh[0] + Math.cos(a) * d, sh[1] + Math.sin(a) * d];
   const w = smooth(6, 45, R[1] - q[1]), n = norm(q[0] - sh[0], q[1] - sh[1]);          // raised: the paw points along the leg, so the wrist stays behind the contact point
   f.at = q; f.atT = cat.t; f.fx = q[0] + w * (5 - n[0] * 20) - R[0] + r0; f.fy = Math.min(0, q[1] + w * (12 - n[1] * 14) - R[1]);
 }
@@ -487,18 +495,18 @@ function felineBrain(dt, p, M) {
     const leave = d => { f.b = null; f.q0 = f.q; felPhase('ret', d); };
     if (f.ph !== 'ret') {
       if (originalCall(M) || (M.above && mouse.vy < -600 * S && M.adx < 340 * S && f.ph === 'prep')) { felineCool('meerCool', [2, 4]); return handOver(); }
-      if (!mouse.inside || M.lmx < -75 || M.lmx > 260 || (f.ph === 'hold' && !f.b && f.t > .35 && M.lmy > -120)) leave(rnd(.35, .5));
+      if (!mouse.inside || M.lmx < -75 || M.lmx > 260 || (f.ph === 'hold' && !f.b && f.t > .35 && M.lmy > -120)) leave(rnd(.55, .68));
     }
     if (f.ph === 'prep' && !f.step3 && f.t > f.dur * .45) { f.step3 = true; if (cat.feet[3].mode === 'ground') Object.assign(cat.feet[3], { mode: 'step', t: 0, from: cat.feet[3].wx }); }
     if (f.ph === 'prep') { if (f.t >= f.dur) { cat.feet.forEach((q, i) => { if (i % 2 === 0) setFree(q); }); felPhase('rise', rnd(.45, .7)); } }
-    else if (f.ph === 'rise') { f.q = ease(clamp(f.t / f.dur, 0, 1)); if (f.t >= f.dur) { f.q = 1; felPhase('hold', rnd(.9, 2.5)); f.swatAt = rnd(.3, .8); } }
+    else if (f.ph === 'rise') { f.q = ease(clamp(f.t / f.dur, 0, 1)); if (f.t >= f.dur) { f.q = 1; felPhase('hold', rnd(1.4, 2.5)); f.swatAt = rnd(.7, 1.1); } }
     else if (f.ph === 'hold') {
       if (f.b) { if (batStep(dt, M)) { f.b = null; f.swats++; f.swatAt = f.t + rnd(.4, .9); } }
-      else if (f.t >= f.dur) leave(rnd(.4, .6));
+      else if (f.t >= f.dur) leave(rnd(.58, .72));
       else if (f.t > f.swatAt && f.swats < 2) { f.swatAt = f.t + .3;
-        if (overReach(2, [M.lmx, M.lmy], cat.Lo, p) < 48 && Math.random() < FELINE.meerkat.swat) f.b = batPlan(M, true); }
+        if (overReach(0, [M.lmx, M.lmy], cat.Lo, p) < 70 && M.lmx > 0 && Math.random() < FELINE.meerkat.swat) f.b = batPlan(M, true); }
     } else { const u = clamp(f.t / f.dur, 0, 1); f.q = f.q0 * (1 - ease(u));
-      if (u >= 1) { f.q = 0; cat.feet.forEach(q => { if (q.mode === 'free') setGround(q); }); felineCool('meerCool', FELINE.meerkat.cool); cat.cool = .2; setState('idle'); } }
+      if (u >= 1) { f.q = 0; cat.feet.forEach(q => { if (q.mode === 'free') setGround(q); }); felineCool('meerCool', FELINE.meerkat.cool); cat.cool = .3; cat.poseV.lift = 95; cat.poseV.headDrop = 25; setState('idle'); } }
     return;
   }
   // bunny: grab → down onto the side → kick bursts with pauses → let go → back up
@@ -525,9 +533,9 @@ const gripWorld = () => { const g = gripLocal(); return [cat.x + cat.dir * g[0] 
 function felineAnimate(dt) {
   const f = fel, to = (k, v, tau) => { f[k] = lerp(f[k], v, 1 - Math.exp(-dt / tau)); }, bn = cat.state === 'bunny', held = bn && f.ph !== 'let' && f.ph !== 'out';
   if (cat.state === 'meerkat') f.rv = 0, cat.rear = -FELINE.meerkat.angle * f.q + f.q * (Math.sin(f.sway * 2.1) * .018 + Math.sin(f.sway * 3.7 + 1) * .01);   // small balance corrections
-  else if (cat.rear) { f.rv = (f.rv || 0) + (-196 * cat.rear - 28 * (f.rv || 0)) * dt; cat.rear += f.rv * dt; if (Math.abs(cat.rear) < .002) cat.rear = f.rv = 0; }   // interrupted while up: comes down on a soft spring, no snap
+  else if (cat.rear) { const w = cat.state === 'backflip' || cat.state === 'gather' ? 17 : 14; f.rv = (f.rv || 0) + (-w * w * cat.rear - 2 * w * (f.rv || 0)) * dt; cat.rear += f.rv * dt; if (Math.abs(cat.rear) < .002) cat.rear = f.rv = 0; }   // interrupted while up: comes down on a soft spring, no snap
   to('hold', held ? 1 : 0, held ? .1 : .08); if (cat.state !== 'bunny' && f.rollT) f.rollT = f.rollT < .01 ? 0 : f.rollT * Math.exp(-dt / .1);
-  to('arm', cat.state === 'meerkat' && f.b && f.b.paw === 2 ? 1 : 0, .045); to('lean', cat.state === 'meerkat' && f.b ? (f.b.ph === 'str' ? .26 : f.b.ph === 'ant' ? -.05 : .04) : 0, .06);
+  { const rch = cat.state === 'meerkat' && f.b && f.b.ph !== 'ret' ? 1 : 0; to('reach', rch, .09); to('pad', rch && (f.b.ph === 'stay' || (f.b.ph === 'str' && f.b.t > f.b.dur * .35)) ? 1 : 0, cat.state === 'meerkat' ? .05 : .012); } to('lean', cat.state === 'meerkat' && f.b ? (f.b.ph === 'str' || f.b.ph === 'stay' ? .1 : f.b.ph === 'ant' ? -.05 : .04) : 0, .06);
   if (bn && f.ph === 'kick') { const u = clamp(f.t / f.dur, 0, 1); to('kick', f.kamp * (1 - .6 * smooth(.55, 1, u)), .05); f.kph += dt * TAU * f.kv * (1 - .45 * smooth(.5, 1, u)); }   // the burst tires toward its end
   else to('kick', 0, .09);
   to('regrip', 0, .16); to('wide', cat.state === 'meerkat' ? 1 : 0, .1);
@@ -751,7 +759,8 @@ function poseTargets(p) {
       if (b.ph === 'ant') { T.lean = 1.5 * v; T.hip = 0; T.lift = L * .07 * v; T.pitch = -.02 - hi * .03; }                       // weight settles back over the supporting legs
       else if (b.ph === 'str') { T.lean = (6 + far * 5) * v; T.pitch = .035 * v - hi * .1; T.headDrop = -hi * 2; }
       else if (b.ph === 'ret') { T.lean = 3 * v; T.pitch = .01; } else { T.lean = 2; T.headDrop = 1.5; } break; }
-    case 'meerkat': { const q = fel.q; if (fel.ph === 'prep') { const c = ease(clamp(fel.t / fel.dur, 0, 1)); T.lift = L * .2 * c; T.lean = -4 * c; T.pitch = -.05 * c; } else if (fel.ph === 'ret') T.lift = L * .16 * Math.sin(Math.PI * clamp(1 - q, 0, 1));
+    case 'meerkat': { const q = fel.q; if (fel.ph === 'prep') { const c = smooth(.3, 1, clamp(fel.t / fel.dur, 0, 1)); T.lift = L * .3 * c; T.lean = -9 * c; T.pitch = -.09 * c; }   // looks first, then the pelvis settles back over the hind paws
+      else if (fel.ph === 'ret') T.lift = L * .16 * Math.sin(Math.PI * clamp(1 - q, 0, 1));
       else if (fel.b) { const b = fel.b, far = clamp(overReach(b.paw, b.aim, cat.Lo, p) / 24, 0, 1); T.lean = b.ph === 'ant' ? 2 + far * 3 : b.ph === 'str' ? 4 + far * 6 : 2; T.lift = L * (.07 + far * .06); } break; }   // leans into the upright swat
     case 'bunny': { const c = fel.ph === 'grab' ? ease(clamp(fel.t / fel.dur, 0, 1)) : fel.ph === 'out' ? smooth(0, .3, fel.rollT) : 1;      // curls over the catch and sinks onto its side
       T.lift = L * lerp(.28 * c, .42, smooth(0, .5, fel.rollT)); T.pitch = .1 * c * (1 - fel.rollT); T.headDrop = 9 * c * (1 - fel.rollT); T.lean = 2 * c; break; }
@@ -943,7 +952,7 @@ function update(dt) {
       } else if (front && fel.b && fel.b.paw === i && (cat.state === 'bat' || cat.state === 'meerkat')) {   // the striking paw (timed path, no lag)
         const sh = shoulder(i, Lo, p); setPaw(i, batPaw(fel.b, i, cat.state === 'bat' ? padRest(i) : tuckPaw(i, sh)), Lo, p); return;
       } else if (cat.state === 'meerkat' && front) {              // folded loosely against the chest; reaches for the floor on the way down
-        const sh = shoulder(i, Lo, p), tk = tuckPaw(i, sh), R = padRest(i), u = smooth(.12, .62, fel.q), cur = pawAt(i), g = Math.min(1, (fel.ph === 'hold' ? .16 : .4) * k);
+        const sh = shoulder(i, Lo, p), tk = tuckPaw(i, sh), R = padRest(i), u = i ? smooth(.1, .5, fel.q) : smooth(.18, .62, fel.q), cur = pawAt(i), g = Math.min(1, (fel.ph === 'hold' ? .16 : .4) * k);
         setPaw(i, [lerp(cur[0], lerp(R[0], tk[0], u), g), lerp(cur[1], lerp(R[1], tk[1], u), g)], Lo, p); return;
       } else if (cat.state === 'bunny' && front) {   // both paws close around the target and keep hold of it while lying down
         const cur = pawAt(i), l = fel.rollT, open = fel.ph === 'out' ? 1 - smooth(.15, .7, l) : 0, w = smooth(.1, .8, l), q = POSE.lie.paw[i ? 1 : 0], R = padRest(i), rg = fel.regrip * (i ? 9 : -9);
@@ -979,7 +988,9 @@ function update(dt) {
       if (airborne() && cat.vy > 0 && pawWorld(f, i, Lo, p)[1] >= 0) plant(f, i, Lo, p);        // this paw has met the floor: it stays there
       return;
     }
-    const restWX = cat.x + cat.dir * S * (rest[i] + (gathering && !front ? 9 : 0) + (front ? 0 : poseArt() ? (i === 1 ? 26 : -18) * fel.wide : i === 1 ? 15 * fel.wide : 0)) + cat.vx * .14;
+    if (front && f.mode !== 'free' && cat.rear < -.03 && f.y < -4) f.air = true; else if (f.mode !== 'ground' || f.y > -2) f.air = false;
+    const restWX = cat.x + cat.dir * S * (rest[i] + (gathering && !front ? 9 : 0) + (front ? 0 : poseArt() ? POSE.up.stance[i === 1 ? 0 : 1] * fel.wide : i === 1 ? 15 * fel.wide : 0)) + cat.vx * .14;
+    if (f.air && f.mode === 'ground') f.wx = lerp(f.wx, restWX, Math.min(1, .3 * k * smooth(2, 16, -f.y)));      // coming down from upright: a paw still in the air heads for its own landing spot
     if (f.mode === 'ground' && (cat.push || airborne() || cat.state === 'land')) { f.y = lerp(f.y, 0, Math.min(1, .5 * k)); return; }      // planted paws hold their spot through push-off and landing
     if (f.mode === 'ground') {
       f.y = lerp(f.y, 0, Math.min(1, (cat.rear < -.05 ? .12 : .35) * k));
@@ -1798,7 +1809,7 @@ function legRig3(Lo, p) {
     const turn = f.mode !== 'free' && cat.state !== 'roll' && (cat.flipRot || Math.abs(cat.airTilt || 0) > 1e-3 || cat.y) ? bodyTurn() : null;
     if (turn != null) { const q = rotV([tgt[0] - Lo.body.cx, tgt[1] - cat.y / S - Lo.body.cy], -turn); tgt = [q[0] + Lo.body.cx, q[1] + Lo.body.cy]; }
     f.at3 = tgt.slice();
-    const root0 = bm.pt(P[0]), root = g.front ? shoulder(i, Lo, p) : root0, off = [root[0] - root0[0], root[1] - root0[1]], free = f.mode === 'free' || fy < -2;
+    const root0 = bm.pt(P[0]), root = g.front ? shoulder(i, Lo, p) : hipAt(i, root0), off = [root[0] - root0[0], root[1] - root0[1]], free = f.mode === 'free' || fy < -2;
     const rw = clamp(cat.roll / 1.15, 0, 1);
     if (rw > 0) {   // rolled over: legs relax and curl toward the belly with a slow paddle (side-view limbs can't point straight up)
       const pr = bm.pt(P[n]), bc = bm.C, pad = Math.sin(cat.t * 3 + i * 1.7) * 3;
@@ -1815,14 +1826,15 @@ function legRig3(Lo, p) {
       const short = dst(U[0], U[2]) - dst(root, tgt); if (short > 0) root[1] -= short * .35;   // scapula rises in a crouch
       const l2 = dst(U[1], U[2]), r = ik3(root, tgt, dst(U[0], U[1]), l2, 1, rigid ? 1 : J), a2 = ang(r.j, tgt);
       pts = [root, r.j, [r.j[0] + Math.cos(a2) * l2 * r.st, r.j[1] + Math.sin(a2) * l2 * r.st]];
-      if (free) pawRot = (a2 - ang(U[1], U[2])) * .6;
+      if (free) pawRot = (a2 - ang(U[1], U[2])) * .6 + (cat.state === 'meerkat' ? POSE.up.droop[i ? 1 : 0] * smooth(.3, .9, upQ()) * (i ? 1 : 1 - fel.reach) : 0);
     } else {                                            // hip → knee (bends forward) → hock → paw
       const short = dst(U[0], U[3]) - dst(root, tgt); if (short > 0) root[1] -= short * .2;    // pelvis tilts a little
       if (J > 0 && !free) { const m = dst(U[0], U[3]) * TUCK, dx = tgt[0] - root[0], dy = tgt[1] - root[1]; if (dx * dx + dy * dy < m * m) root[1] = lerp(root[1], tgt[1] - Math.sqrt(Math.max(0, m * m - dx * dx)), J); }   // deepest crouch the painted haunch can take: tighter and the hock mesh folds through the paw
       const v = [U[3][0] - U[2][0], U[3][1] - U[2][1]];
       const comp = clamp(1 - dst(root, [tgt[0] - v[0], tgt[1] - v[1]]) / dst(U[0], U[2]), 0, .45);
       const meta = -(comp * 1.1 + (free ? .3 : 0)), vv = rotV(v, meta), hockT = [tgt[0] - vv[0], tgt[1] - vv[1]];
-      const l2 = dst(U[1], U[2]), r = ik3(root, hockT, dst(U[0], U[1]), l2, -1, J), a2 = ang(r.j, hockT);
+      if (upQ() > 0 && !free) { const m = (dst(U[0], U[1]) + dst(U[1], U[2])) * .985, dx = hockT[0] - root[0]; if (dst(root, hockT) > m) root[1] = lerp(root[1], hockT[1] - Math.sqrt(Math.max(0, m * m - dx * dx)), smooth(0, .03, upQ())); }   // the hips never rise further than the planted legs can carry them
+      const l2 = dst(U[1], U[2]), r = ik3(root, hockT, dst(U[0], U[1]), l2, -1, Math.max(J, smooth(0, .03, upQ()))), a2 = ang(r.j, hockT);
       const hock = [r.j[0] + Math.cos(a2) * l2 * r.st, r.j[1] + Math.sin(a2) * l2 * r.st];
       pts = [root, r.j, hock, [hock[0] + vv[0], hock[1] + vv[1]]];
       if (free) pawRot = meta * .5;
@@ -1833,7 +1845,7 @@ function legRig3(Lo, p) {
     // smoothing: elbows / knees / hocks follow their IK solution with a ~25 ms lag, so a joint never pops between frames
     // (root and paw stay exact, so planted paws don't slide)
     const lj = cat._lj || (cat._lj = []), prev = lj[i];
-    if (prev && prev.length === pts.length && dst(prev[0], pts[0]) < 12) for (let k = 1; k < n; k++) { const e = lerp(.55, 1, J); pts[k] = [lerp(prev[k][0], pts[k][0], e), lerp(prev[k][1], pts[k][1], e)]; }
+    if (prev && prev.length === pts.length && dst(prev[0], pts[0]) < 12) for (let k = 1; k < n; k++) { const e = lerp(.55, 1, Math.max(J, smooth(0, .03, upQ()))); pts[k] = [lerp(prev[k][0], pts[k][0], e), lerp(prev[k][1], pts[k][1], e)]; }
     lj[i] = pts.map(q => q.slice());
     const pl = LAY(g.im[n]), pcx = pl ? pl.x + pl.w / 2 : P[n][0];
     const fo = rotV([(pcx - P[n][0]) / K3, (OY - P[n][1]) / K3], turn != null ? -turn : 0), foot = [pts[n][0] + fo[0], pts[n][1] + fo[1]];   // bottom of the paw (for contact shadows)
@@ -1881,7 +1893,8 @@ function headMap(Lo, p) {
 // Placed on the live rig: the head, eyes, tail and curled forelegs stay the kitten's own, only the body and the posed limbs change.
 // Pose targets are measured from the pack's key poses, in cat units (x forward, floor = 0).
 const POSE = {
-  up:  { k: .62, hipY: -24, mid: -42, head: [-8, -184], tail: [-27, -46], sh: [[6, -146], [-16, -142]], paw: [[63, -138], [30, -118]] },              // upright; sh / paw = [far, near]
+  up:  { k: .7, hipY: -26, mid: -42, head: [-4, -214], tail: [-30, -44], hip: [[2, -76], [-32, -82]],                                      // upright curiosity, from the character sheets
+         sh: [[40, -166], [-22, -166]], paw: [[96, -164], [10, -100]], hang: [-16, -92], droop: [1.15, .35], padK: .56, stance: [34, -17] },                // [far, near]: far paw held up, near paw low; hang = near paw while the far one reaches
   lie: { k: .8, at: [13, -77], rot: 1.27, head: [76, -136], tail: [-78, -62], sh: [[56, -78], [12, -92]], paw: [[104, -50], [64, -72]], grip: [84, -60],
          hip: [[-42, -54], [-56, -73]], kl: [.52, .66], kk: [.52, .6] },
 };
@@ -1929,9 +1942,10 @@ const upLean = () => { const q = upQ(); return (1 - Math.min(1, q)) * .85 + (cat
 const upPt = (x, y) => { const h = Math.max(0, -y - 30); return [POSE.up.mid + x + upLean() * h, y + Math.abs(upLean()) * h * .12]; };   // bends from the hips: the paws and shins stay put
 const posePoint = (i, kind) => {              // shoulder of a front leg in the current pose, and how much it applies
   const u = upQ(), l = lieQ(), j = i ? 1 : 0;
-  if (u > 0) return [upPt(...POSE.up[kind][j]), smooth(.3, .85, u)];
+  if (u > 0) { const q = upPt(...POSE.up[kind][j]); if (!i && kind === 'sh') { q[0] += 3 * fel.reach; q[1] += 5 * fel.reach; } return [q, smooth(.3, .85, u)]; }   // the reaching shoulder slides forward
   if (l > 0) return [[POSE.lie[kind][j][0], POSE.lie[kind][j][1] + lieBob()], smooth(.2, .75, l)];
   return null; };
+const hipAt = (i, a) => { const u = upQ(); if (!u) return a.slice(); const h = POSE.up.hip[i === 1 ? 0 : 1], w = smooth(.25, .9, u), t = [POSE.up.mid + h[0] + upLean() * 12, h[1]]; return [lerp(a[0], t[0], w), lerp(a[1], t[1], w)]; };   // rising: each hip travels over its own planted paw
 const lieBob = () => Math.sin(cat.t * 2.6) * 1 - Math.abs(Math.sin(fel.kph)) * 2 * fel.kick;
 const kickExt = near => { const s = Math.sin(fel.kph), v = fel.kmode === 'both' ? s : near ? s : -s; return Math.max(0, v) ** .8 * Math.min(1, fel.kick); };
 function drawUprightBody() { const k = POSE.up.k; pkMesh('pk_torso', (x, y) => upPt((x - 108) * k * (1 + Math.sin(cat.t * 2.6) * .008), (y - 258) * k + POSE.up.hipY), 6, 10); }   // torso only: the hind legs are the rig's own, planted
@@ -1948,10 +1962,19 @@ function drawLyingBody() {
 }
 // the straight reach of a strike uses the pack's extended foreleg, laid from the live shoulder to the live paw
 function reachAmount(i) {
-  const b = fel.b, f = cat.feet[i]; if (!b || b.paw !== i || !f.at || !cat.p || !cat.Lo || !art('pk_reach')) return 0;
+  const b = fel.b, f = cat.feet[i]; if (!b || b.upright || b.paw !== i || !f.at || !cat.p || !cat.Lo || !art('pk_reach')) return 0;
   const sh = shoulder(i, cat.Lo, cat.p), d = dst(sh, f.at) / pawReach(i), a = ang(sh, f.at), u = clamp(b.t / b.dur, 0, 1);
   return smooth(.82, .94, d) * (1 - smooth(.8, 1.15, a)) * (b.ph === 'str' ? smooth(.2, .6, u) : b.ph === 'ret' ? 1 - smooth(.05, .4, u) : 0);
 }
+let PADC = {};
+function padImg() {                          // the pack's paw with its pads showing, wrist end feathered so it melts into the forearm
+  const key = artName(); if (PADC[key]) return PADC[key]; const im = pkImg('pk_hindkick'); if (!im) return null;
+  const f = im.nw / PKW.pk_hindkick * 2, c = document.createElement('canvas'); c.width = Math.ceil(100 * f); c.height = Math.ceil(96 * f); const g = c.getContext('2d');
+  g.drawImage(im, 200 * f, 66 * f, 100 * f, 96 * f, 0, 0, c.width, c.height); g.globalCompositeOperation = 'destination-in';
+  const l = g.createLinearGradient(20 * f, 0, 44 * f, 0); l.addColorStop(0, 'rgba(0,0,0,0)'); l.addColorStop(1, '#000'); g.fillStyle = l; g.fillRect(0, 0, c.width, c.height); return (PADC[key] = c); }
+function drawPad(r) {                        // turned toward the viewer at the top of a reach
+  const im = fel.pad > .02 && r && padImg(); if (!im) return; const at = r.pts[2], a = ang(r.pts[1], r.pts[2]), k = POSE.up.padK;
+  group(smooth(0, .22, fel.pad), () => { ctx.save(); ctx.translate(at[0], at[1]); ctx.rotate(a); ctx.scale(.72 + .28 * fel.pad, .42 + .58 * fel.pad);   /* the paw turns over: narrow → full width */ ctx.drawImage(im, -34 * k, -47 * k, 100 * k, 96 * k); ctx.restore(); }); }
 function drawReach(i, from) { const sh = cat.rig3[i].pts[0], at = cat.feet[i].at, k = dst(sh, at) / 188; pkAt('pk_reach', 62, 70, sh, ang(sh, at) - .177, k, from); }
 
 // one continuous leg image (composed from the pack at rest) bent by a weighted mesh along the whole bone chain:
@@ -1960,8 +1983,9 @@ const LEG_IMG = ['leg_farF', 'leg_farB', 'leg_nearF', 'leg_nearB'], LEG_IMG_NEW 
 function skinLeg(r, name, fromY = 0) {   // fromY: only the part below that art row
   const im = art(name), L = LAY(name); if (!im || !L || !cat.Lo) return false;
   const { P, pts, pawRot } = r, n = P.length - 1, bp = bodyMap(cat.Lo, cat.p).pt, of = r.off || [0, 0], maps = [of[0] || of[1] ? a => { const q = bp(a); return [q[0] + of[0], q[1] + of[1]]; } : bp];
-  if (n === 3 && cat.jumpA > 0) {   // deep crouch, tuck and landing: the round of the haunch turns with the thigh instead of being sheared between body and knee
-    const m0 = maps[0], b0 = bp(P[0]), b1 = bp(P[1]), d = ang(pts[0], pts[1]) - ang(b0, b1), t = Math.atan2(Math.sin(d), Math.cos(d)) * .85 * cat.jumpA, c = Math.cos(t), s = Math.sin(t), o = m0(P[0]);
+  const turnA = n === 3 ? Math.max(cat.jumpA || 0, smooth(.15, .7, upQ())) : smooth(.15, .7, upQ()) * 1.17;
+  if (turnA > 0) {   // deep crouch, tuck and landing: the round of the haunch turns with the thigh instead of being sheared between body and knee
+    const m0 = maps[0], b0 = bp(P[0]), b1 = bp(P[1]), d = ang(pts[0], pts[1]) - ang(b0, b1), t = Math.atan2(Math.sin(d), Math.cos(d)) * .85 * turnA, c = Math.cos(t), s = Math.sin(t), o = m0(P[0]);
     maps[0] = a => { const q = m0(a), x = q[0] - o[0], y = q[1] - o[1]; return [o[0] + x * c - y * s, o[1] + x * s + y * c]; }; }
   for (let k = 0; k < n; k++) maps.push(boneMap(P[k], P[k + 1], pts[k], pts[k + 1]));
   const a0 = uA(P[n]), pc = Math.cos(pawRot), ps = Math.sin(pawRot);
@@ -2051,6 +2075,7 @@ function tailChain3(Lo, p, live) {
   }
   for (let pass = 0; pass < 3; pass++) { const d0 = dirs.slice();
     for (let k = 0; k < TN; k++) dirs[k] = (d0[Math.max(0, k - 1)] + 2 * d0[k] + d0[Math.min(TN - 1, k + 1)]) / 4; }
+  { const w = smooth(.2, 1, upQ()); if (w > 0) for (let k = 0; k < TN; k++) { const f = k / (TN - 1), t = Math.PI - .5 + 1.3 * smooth(.15, .95, f) + Math.sin(fel.sway * 2.1 - f * 1.6) * .1 * f, d = Math.atan2(Math.sin(t - dirs[k]), Math.cos(t - dirs[k])); dirs[k] += d * w; } }   // upright: low behind the kitten, tip curling up, swaying a beat after the body
   if (live && !SEC.off) {
     // whip: each section chases its target with a delay that grows toward the tip, and the body's acceleration bends it
     // the opposite way, so every lift, sway and stop rolls down the tail as a wave instead of moving it as one stick
@@ -2281,7 +2306,7 @@ function drawSideView(Lo, p, R) {
   if (turn) { ctx.translate(Lo.body.cx, Lo.body.cy); ctx.rotate(turn); ctx.translate(-Lo.body.cx, -Lo.body.cy); }
   const pf = 1 + cat.puff * .1 + (cat.puff > .05 ? Math.sin(cat.t * 70) * .012 * cat.puff : 0);
   const inFrame = (fr, fn) => { ctx.save(); fr(); fn(); ctx.restore(); };
-  const upA = upQ(), lieA = lieQ(), pose = smooth(.42, .7, Math.max(upA, lieA));     // how far the pack's posed body has taken over
+  const upA = upQ(), lieA = lieQ(), pose = lieA > upA ? smooth(.42, .7, lieA) : smooth(.4, .6, upA);     // how far the pack's posed body has taken over
   if (pose <= 0) {
   inFrame(() => bodyFrame(Lo, p, pf), () => lay('body_underlay'));       // belly / groin fill behind all four leg tops
   drawLeg3(R[1], 1); frontLeg(R, 0);                                   // far legs (behind the torso and chest)
@@ -2300,10 +2325,10 @@ function drawSideView(Lo, p, R) {
   if (LAY('chest_ruff') && art('chest_ruff')) { const r2 = R[2], cr = LAY('chest_ruff'), y0 = PV('P6')[1] + 10, y1 = cr.y + cr.h;   // chest ruff: lower fur follows the near front leg
     skin3('chest_ruff', bodyMap(Lo, p).pt, boneMap(r2.P[0], r2.P[1], r2.pts[0], r2.pts[1]), (ax, ay) => smooth(y0, y1, ay) * .65, 4, 6); }
   } else if (upA > 0) {                        // rising: only the torso picture changes; all four legs stay live rig legs
-    drawTail3(Lo, p); drawLeg3(R[1], 1); frontLeg(R, 0);
-    group(1 - smooth(.5, 1, pose), () => { inFrame(() => bodyFrame(Lo, p, pf), () => { lay('body_underlay'); lay('torso'); }); const nr = LAY('neck_ring');
-      skin3('neck_ring', bodyMap(Lo, p).pt, headMap(Lo, p), (ax, ay) => (1 - smooth(nr.y + nr.h * .3, nr.y + nr.h * .8, ay)) * (1 - smooth(nr.x + nr.w * .55, nr.x + nr.w * .9, ax)), 5, 7); });
-    group(smooth(0, .55, pose), drawUprightBody);
+    drawTail3(Lo, p); drawLeg3(R[1], 1); frontLeg(R, 0); drawPad(R[0]);
+    group(smooth(0, .06, pose), () => { ctx.save(); const z = .76 + .24 * smooth(0, .45, pose), zc = upPt(4, -96); ctx.translate(zc[0], zc[1]); ctx.scale(z, z); ctx.translate(-zc[0], -zc[1]); drawUprightBody(); ctx.restore(); });   // grows out from behind the four-paw torso: solid behind the four-paw torso, which then dissolves over it: never see-through
+    group(1 - smooth(.45, 1, pose), () => { ctx.save(); const z = 1 - .26 * smooth(0, .7, pose), zc = upPt(4, -96); ctx.translate(zc[0], zc[1]); ctx.scale(z, z); ctx.translate(-zc[0], -zc[1]); inFrame(() => bodyFrame(Lo, p, pf), () => { lay('body_underlay'); lay('torso'); }); const nr = LAY('neck_ring');
+      skin3('neck_ring', bodyMap(Lo, p).pt, headMap(Lo, p), (ax, ay) => (1 - smooth(nr.y + nr.h * .3, nr.y + nr.h * .8, ay)) * (1 - smooth(nr.x + nr.w * .55, nr.x + nr.w * .9, ax)), 5, 7); ctx.restore(); });
     drawLeg3(R[3], 3); frontLeg(R, 2);
   } else {
   drawTail3(Lo, p); frontLeg(R, 0);
@@ -2331,7 +2356,6 @@ function drawSideView(Lo, p, R) {
   const ra = fel.over ? reachAmount(2) : 0;
   if (ra > .5) drawReach(2, 4);
   else if (fel.over) skinLeg(R[2], art(LEG_IMG_NEW[2]) ? LEG_IMG_NEW[2] : LEG_IMG[2], R[2].P[1][1] - .01);   // a raised near forearm passes in front of the face
-  if (upA > .7 && fel.arm > .02) group(fel.arm, () => drawLeg3(R[2], 2));                // an upright swat: the whole raised arm is in front of the chin
   const h = Lo.head;
   if (!NEWFACE()) { const hp = headPose(Lo); ctx.save(); ctx.translate(hp.x, hp.y); ctx.rotate(hp.rot); ctx.translate(-h.cx, -h.cy); drawArtFur('head'); ctx.restore(); }   // the new head's own fur edge is clean
 }
